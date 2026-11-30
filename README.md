@@ -169,6 +169,11 @@ image, publishes it to `oci.rrchnm.internal/rrchnm/ct-django` and pins its
 digest in `k8s/kustomization.yaml`. Media live in the Garage bucket
 `connectingthreads.co.uk`, served same-origin at `/media/`.
 
+`k8s-dev/` is the separate, campus/VPN-gated development deployment from `preview`.
+It uses the shared developer Postgres, refreshed and sanitized nightly from
+production backups; edits and personal database copies are disposable. Setup
+and activation: [CT development site](https://docs.rrchnm.org/guides/connectingthreads-development/).
+
 ## Contributing
 
 We use pre-commit hooks to maintain code quality:

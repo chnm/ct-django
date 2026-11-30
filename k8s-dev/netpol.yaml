@@ -1,0 +1,58 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: developer-database
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [app, migrate] }
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: developer
+            k8s:app: postgres
+      toPorts:
+        - ports: [{ port: "5432", protocol: TCP }]
+---
+# Refresh is excluded from the app component's same-namespace isolation policy.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: refresh-egress
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+spec:
+  endpointSelector:
+    matchLabels: { app: developer-refresh }
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - { port: "53", protocol: UDP }
+            - { port: "53", protocol: TCP }
+          rules: { dns: [{ matchPattern: "*" }] }
+    - toCIDR: [10.112.113.251/32, 10.112.113.252/32]
+      toPorts:
+        - ports: [{ port: "22", protocol: TCP }]
+    - toFQDNs:
+        - { matchName: obj.rrchnm.internal }
+      toPorts:
+        - ports: [{ port: "3900", protocol: TCP }]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: migrate-media
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+spec:
+  endpointSelector:
+    matchLabels: { app: migrate }
+  egress:
+    - toFQDNs:
+        - { matchName: obj.rrchnm.internal }
+      toPorts:
+        - ports: [{ port: "3900", protocol: TCP }]
