@@ -9,7 +9,7 @@ spec:
       containers:
         - name: app
           env:
-            - { name: DEBUG, value: "True" }
+            - { name: DEBUG, value: "False" }
             - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
             - name: DB_NAME
               value: connectingthreads
@@ -29,7 +29,7 @@ spec:
         - name: migrate
           command: [python, manage.py, prepare_dev]
           env:
-            - { name: DEBUG, value: "True" }
+            - { name: DEBUG, value: "False" }
             - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
             - name: DB_NAME
               value: connectingthreads
