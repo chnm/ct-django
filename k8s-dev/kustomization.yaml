@@ -14,10 +14,7 @@ components:
 - https://forge.rrchnm.internal/rrchnm-systems/k8s-django//components/media-garage?ref=e19b4961746ee5512f675754bf4e298bbc33fa13
 
 configMapGenerator:
-- name: app-env
-  options:
-    annotations: { argocd.argoproj.io/sync-wave: "-2" }
-  literals:
+- literals:
   - DEBUG=True
   - DJANGO_EMAIL_BACKEND=django.core.mail.backends.dummy.EmailBackend
   - DJANGO_SECURE_SSL_REDIRECT=True
@@ -29,24 +26,30 @@ configMapGenerator:
   - OBJ_STORAGE_REGION=rrchnm
   - OBJ_STORAGE_BUCKET_NAME=dev.connectingthreads.co.uk
   - WAGTAIL_BASE_URL=https://dev.connectingthreads.co.uk
-- name: promote
-  files: [promote.sh]
+  name: app-env
+  options:
+    annotations:
+      argocd.argoproj.io/sync-wave: "-2"
+- files:
+  - promote.sh
+  name: promote
 
-patches:
-- path: workloads.yaml
 # Strategic merge prepends new init containers. Assert the shape before moving
 # preparation after restore, load and common sanitization.
-- target: { kind: CronJob, name: developer-refresh }
-  patch: |-
+# Protect both Django and media responses from indexing.
+patches:
+- path: workloads.yaml
+- patch: |-
     - op: test
       path: /spec/jobTemplate/spec/template/spec/initContainers/0/name
       value: prepare-dev
     - op: move
       from: /spec/jobTemplate/spec/template/spec/initContainers/0
       path: /spec/jobTemplate/spec/template/spec/initContainers/-
-# Protect both Django and media responses from indexing.
-- target: { kind: HTTPRoute, name: app }
-  patch: |-
+  target:
+    kind: CronJob
+    name: developer-refresh
+- patch: |-
     - op: add
       path: /spec/rules/0/filters
       value:
@@ -59,30 +62,39 @@ patches:
       - type: ResponseHeaderModifier
         responseHeaderModifier:
           set: [{ name: X-Robots-Tag, value: "noindex, nofollow, noarchive" }]
+  target:
+    kind: HTTPRoute
+    name: app
 
 replacements:
 - source:
+    fieldPath: spec.template.spec.containers.[name=app].image
     kind: Deployment
     name: app
-    fieldPath: spec.template.spec.containers.[name=app].image
-    options: { delimiter: '@', index: 1 }
+    options:
+      delimiter: '@'
+      index: 1
   targets:
-  - select: { kind: Deployment, name: app }
-    fieldPaths:
+  - fieldPaths:
     - spec.template.spec.containers.[name=app].env.[name=IMAGE_DIGEST].value
+    select:
+      kind: Deployment
+      name: app
 - source:
+    fieldPath: spec.template.spec.containers.[name=app].image
     kind: Deployment
     name: app
-    fieldPath: spec.template.spec.containers.[name=app].image
   targets:
-  - select: { kind: CronJob, name: developer-refresh }
-    fieldPaths:
+  - fieldPaths:
     - spec.jobTemplate.spec.template.spec.containers.[name=swap].env.[name=APP_IMAGE].value
+    select:
+      kind: CronJob
+      name: developer-refresh
 
 # CI on preview pins this independently from production. Activation requires its
 # first successful build; the zero digest deliberately cannot start old code.
 images:
 - name: app
   newName: oci.rrchnm.internal/rrchnm/ct-django-dev
-- name: oci.rrchnm.internal/rrchnm/ct-django-dev
-  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+- digest: sha256:e25a3b045b2d4780107e667e427fb947c7158551fa3d8f8b57fa1ad520709032
+  name: oci.rrchnm.internal/rrchnm/ct-django-dev
