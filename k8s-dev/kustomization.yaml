@@ -96,5 +96,5 @@ replacements:
 images:
 - name: app
   newName: oci.rrchnm.internal/rrchnm/ct-django-dev
-- digest: sha256:e25a3b045b2d4780107e667e427fb947c7158551fa3d8f8b57fa1ad520709032
+- digest: sha256:366c3a4d143cfd30a4f482cd6e2fcfdb9ee38711b073fee73ba43919be93582c
   name: oci.rrchnm.internal/rrchnm/ct-django-dev
