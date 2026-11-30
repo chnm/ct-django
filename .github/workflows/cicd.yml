@@ -3,10 +3,10 @@ name: Django CI and k0s deployment
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths-ignore: [k8s/kustomization.yaml]
+    branches: [main, preview]
+    paths-ignore: [k8s/kustomization.yaml, k8s-dev/kustomization.yaml]
   pull_request:
-    branches: [main]
+    branches: [main, preview]
 
 permissions:
   contents: read
@@ -21,9 +21,10 @@ jobs:
       contents: write   # the reusable pins the digest back to this repository
     uses: chnm/.github/.github/workflows/django--k0s.yml@33481c3e14d9ca408396865acec1ca1b3664110d # pinned; bump deliberately
     with:
-      image: rrchnm/ct-django
-      # Argo CD tracks main. Pull requests only build.
-      ref: main
+      image: ${{ github.ref == 'refs/heads/preview' && 'rrchnm/ct-django-dev' || 'rrchnm/ct-django' }}
+      overlay: ${{ github.ref == 'refs/heads/preview' && 'k8s-dev' || 'k8s' }}
+      # Only the selected trusted branch publishes; pull requests only build.
+      ref: ${{ github.ref == 'refs/heads/preview' && 'preview' || 'main' }}
     secrets:
       ZOT_TOKEN: ${{ secrets.ZOT_TOKEN }}
       # Org pin GitHub App: main's ruleset lets it push the digest pin.

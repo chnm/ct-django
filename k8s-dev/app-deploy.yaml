@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-deploy
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+data:
+  # These identify the PRODUCTION backup, not the dev database connection.
+  APP: ct-django
+  FQDN: dev.connectingthreads.co.uk
+  DB_NAME: connthreads
+  DB_USER: developer_connectingthreads
+  APP_SECRET: eso/ct-django-dev
+  RESTIC_REPO: connectingthreads.co.uk
+  DEVELOPER_APP: connectingthreads
+  MEDIA_BUCKET: dev.connectingthreads.co.uk
