@@ -15,7 +15,7 @@ components:
 
 configMapGenerator:
 - literals:
-  - DEBUG=True
+  - DEBUG=False
   - DJANGO_EMAIL_BACKEND=django.core.mail.backends.dummy.EmailBackend
   - DJANGO_SECURE_SSL_REDIRECT=True
   - DJANGO_SESSION_COOKIE_SECURE=True
