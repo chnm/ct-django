@@ -13,9 +13,6 @@ if env.bool("DJANGO_READ_DOT_ENV_FILE", default=True) and ENV_FILE.exists():
     env.read_env(ENV_FILE)
 
 DEBUG = env("DEBUG")
-EMAIL_BACKEND = env(
-    "DJANGO_EMAIL_BACKEND", default="django.core.mail.backends.smtp.EmailBackend"
-)
 SECRET_KEY = env(
     "DJANGO_SECRET_KEY",
     default="django-insecure meayau2fu^q2$7e4e&s41gsc12umxc2jopbaq^@$0xjd0twpb2",

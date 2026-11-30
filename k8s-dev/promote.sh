@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 # Build the template BEFORE promotion: web requests would otherwise reconnect
-# to ct while CREATE DATABASE ... TEMPLATE ct requires it to be idle.
+# to the live database while CREATE DATABASE ... TEMPLATE needs it idle.
 psql -X -v ON_ERROR_STOP=1 -q -d "${DEVELOPER_APP}_next" \
   -v dumped_at="$(cat /restore/dumped-at)" -v image="$APP_IMAGE" <<'SQL'
 CREATE TABLE IF NOT EXISTS public._developer_copy (

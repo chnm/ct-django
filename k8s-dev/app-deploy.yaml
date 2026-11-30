@@ -8,8 +8,8 @@ data:
   APP: ct-django
   FQDN: dev.connectingthreads.co.uk
   DB_NAME: connthreads
-  DB_USER: developer_ct
+  DB_USER: developer_connectingthreads
   APP_SECRET: eso/ct-django-dev
   RESTIC_REPO: connectingthreads.co.uk
-  DEVELOPER_APP: ct
+  DEVELOPER_APP: connectingthreads
   MEDIA_BUCKET: dev.connectingthreads.co.uk

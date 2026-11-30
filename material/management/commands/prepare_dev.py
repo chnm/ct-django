@@ -30,9 +30,13 @@ class Command(BaseCommand):
         with connection.cursor() as cursor:
             cursor.execute("SELECT current_database(), current_user")
             database, role = cursor.fetchone()
-            if database not in {"ct", "ct_next"} or role != "developer_ct":
+            if (
+                database not in {"connectingthreads", "connectingthreads_next"}
+                or role != "developer_connectingthreads"
+            ):
                 raise CommandError(
-                    "Only developer_ct on ct or ct_next may prepare development data."
+                    "Only developer_connectingthreads on connectingthreads or "
+                    "connectingthreads_next may prepare development data."
                 )
 
         password = os.environ.get("DEV_ADMIN_PASSWORD", "")
@@ -43,7 +47,7 @@ class Command(BaseCommand):
         call_command("migrate", interactive=False, verbosity=0)
 
         with transaction.atomic():
-            if database == "ct_next":
+            if database == "connectingthreads_next":
                 StagedMuseumItem.objects.update(review_notes="", reviewed_by=None)
                 TextileRecord.objects.update(record_creator="")
                 ReversionRevision.objects.all().delete()

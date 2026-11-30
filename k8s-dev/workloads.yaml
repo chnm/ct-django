@@ -12,7 +12,7 @@ spec:
             - { name: DEBUG, value: "True" }
             - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
             - name: DB_NAME
-              value: ct
+              value: connectingthreads
               valueFrom: null
           resources:
             requests: { cpu: 100m, memory: 256Mi }
@@ -32,7 +32,7 @@ spec:
             - { name: DEBUG, value: "True" }
             - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
             - name: DB_NAME
-              value: ct
+              value: connectingthreads
               valueFrom: null
           resources:
             requests: { cpu: 100m, memory: 256Mi }
@@ -44,7 +44,7 @@ metadata: { name: app }
 spec:
   data:
     - secretKey: DB_PASS
-      remoteRef: { key: eso/developer-apps, property: ct }
+      remoteRef: { key: eso/developer-apps, property: connectingthreads }
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -67,8 +67,8 @@ spec:
               env:
                 - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
                 - { name: DB_PORT, value: "5432" }
-                - { name: DB_NAME, value: ct_next }
-                - { name: DB_USER, value: developer_ct }
+                - { name: DB_NAME, value: connectingthreads_next }
+                - { name: DB_USER, value: developer_connectingthreads }
               securityContext:
                 runAsNonRoot: true
                 runAsUser: 10001
