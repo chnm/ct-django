@@ -10,19 +10,11 @@
       <h1>{{ page.title }}</h1>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-2">
-      <!-- First Column -->
-      <div class="prose">
-        {{ page.column_one|richtext }}
-      </div>
-      <!-- Second Column -->
-      <div class="prose">
-        {{ page.column_two|richtext }}
-      </div>
-      <!-- Third Column -->
-      <div class="prose">
-        {{ page.column_three|richtext }}
-      </div>
+    {# One grid, row by row, so each row's cells start level whatever their lengths. #}
+    <div class="grid grid-cols-1 gap-x-8 gap-y-10 lg:grid-cols-3">
+      {% for cell in page.grid_cells %}
+        <div class="prose{% if not cell %} hidden lg:block{% endif %}">{{ cell }}</div>
+      {% endfor %}
     </div>
   </div>
 {% endblock content %}

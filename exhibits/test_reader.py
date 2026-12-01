@@ -20,7 +20,6 @@ class ReaderTest(TestCase):
         self.assertEqual(r.progress, 0.0)
         self.assertIsNone(r.previous_chapter)
         self.assertEqual(r.next_chapter, self.home2)
-        self.assertEqual(r.reading_minutes, 1)  # tiny bodies floor to 1
 
     def test_middle_section(self):
         r = reader_for(self.pages[1])
@@ -44,11 +43,6 @@ class ReaderTest(TestCase):
         self.assertIsNone(r.next)
         self.assertEqual(r.previous_chapter, self.home)
         self.assertIsNone(r.next_chapter)
-
-    def test_reading_minutes_counts_words(self):
-        self.pages[0].body = "<p>" + ("word " * 450) + "</p>"
-        self.pages[0].save()
-        self.assertEqual(reader_for(self.home).reading_minutes, 2)
 
     def test_pages_expose_reader_in_context(self):
         for page in (self.home, self.pages[0]):

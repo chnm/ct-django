@@ -17,9 +17,6 @@
 
 {% block content %}
   {% with r=reader layout=page.layout comparison=page.image_comparisons.first %}
-  {# ---- eyebrow color by phase ---- #}
-  {% if page.phase == "pr" %}{% firstof "text-madras-green" as tint %}{% elif page.phase == "td" %}{% firstof "text-madras-gold" as tint %}{% elif page.phase == "co" %}{% firstof "text-madras-red" as tint %}{% else %}{% firstof "text-label" as tint %}{% endif %}
-
   {# ---- which images does this layout have? ---- #}
   {% if layout == "three_column_images_left" or layout == "three_column_images_right" %}
     {% firstof page.image_first_column.pk page.image_second_column.pk as has_gallery %}
@@ -71,7 +68,6 @@
 
     {# ---- text column ---- #}
     <div class="flex flex-col justify-center px-8 py-10 lg:px-14 {% if layout != 'wide_image' and layout != 'full_screen' %}min-h-0 overflow-y-auto{% endif %} {% if layout == 'wide_image' or layout == 'full_screen' %}mx-auto w-full max-w-[760px]{% endif %}">
-      <div class="lbl mb-4 {{ tint }}">Section {{ r.current.number|stringformat:"02d" }} &middot; {% if page.phase %}{{ page.get_phase_display }}{% else %}{{ r.home.title }}{% endif %}</div>
       {% if page.display_title %}
         <h1 class="mb-5 font-display {% if has_gallery %}text-[30px]{% else %}text-[40px]{% endif %} font-semibold leading-[1.05] tracking-[-0.02em] text-navy">{{ page.title }}</h1>
       {% endif %}
