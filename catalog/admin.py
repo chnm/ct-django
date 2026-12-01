@@ -22,6 +22,7 @@ from unfold.widgets import (
 )
 
 from catalog import models as m
+from catalog.boundaries import apply_boundaries
 from catalog.legacy_images import link_legacy_images
 from catalog.linking import DEFAULT_RIGHTS, LinkError, inspect_link
 from config.admin_utils import admin_thumbnail, admin_thumbnail_placeholder
@@ -339,12 +340,18 @@ class ItemAdmin(RecordAdmin):
                 report = link_legacy_images()
             messages.success(request, "Images from the old records checked and linked.")
             form, output = LoadPackageForm(), "\n".join(report)
+        elif request.method == "POST" and "apply_boundaries" in request.POST:
+            with transaction.atomic():
+                report = apply_boundaries()
+            messages.success(request, "Region boundaries applied.")
+            form, output = LoadPackageForm(), "\n".join(report)
         else:
             form = LoadPackageForm(request.POST or None, request.FILES or None)
             output = None
         if (
             request.method == "POST"
             and "link_images" not in request.POST
+            and "apply_boundaries" not in request.POST
             and form.is_valid()
         ):
             out = io.StringIO()

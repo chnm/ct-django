@@ -1,14 +1,26 @@
+import json
 from types import SimpleNamespace
 
 from django.db.models import Max, Min, Prefetch, Q
 from django.db.models.functions import Coalesce
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django_filters.views import FilterView
 from django_tables2 import SingleTableMixin
 
 from catalog.filters import REGIONS, SOURCE_TYPES, ItemFilter
-from catalog.models import Item, ItemPlace, ItemTerm, ItemText, Media, Relationship
+from catalog.models import (
+    Collection,
+    CollectionItem,
+    Item,
+    ItemPlace,
+    ItemTerm,
+    ItemText,
+    Media,
+    Movement,
+    Relationship,
+)
+from catalog.sea_routes import sea_path
 from catalog.tables import ItemTable
 from catalog.templatetags.database_tags import phase_codes, terms
 from catalog.timeline import PHASE_BY_LABEL, PHASES, build_timeline, is_approximate
@@ -198,3 +210,105 @@ def record(request, item_id):
 def quick_view(request, item_id):
     item = get_object_or_404(public_items(), pk=item_id)
     return render(request, "database/_quick_view.html", {"item": item})
+
+
+def _map_place(p, places):
+    """Add a place to the map's place table; return its id, or None when it has no position."""
+    if p is None or p.map_level == "unmapped":
+        return None
+    if p.pk not in places:
+        g = getattr(p, "placegeometry", None)
+        lat, lng = (
+            (p.latitude, p.longitude)
+            if p.latitude is not None
+            else ((g.label_latitude, g.label_longitude) if g else (None, None))
+        )
+        if lat is None or lng is None:
+            return None
+        places[p.pk] = {
+            "name": p.name_preferred, "lat": lat, "lng": lng, "place_type": p.place_type,
+            "country_modern": p.country_modern, "coord_status": p.coord_status,
+            "map_level": p.map_level,
+        }  # fmt: skip
+        # Draft rows only hold rough bounding boxes, so those areas stay a label point.
+        if (
+            g
+            and g.geojson
+            and g.geometry_type == "polygon"
+            and not (g.status or "").startswith("draft")
+        ):
+            places[p.pk]["shape"] = json.loads(g.geojson)
+            places[p.pk]["shape_source"] = g.geometry_source
+    return p.pk
+
+
+def map_data(request):
+    """Places, place events, route legs and collection markers for published, dated records."""
+    items = Item.objects.public().filter(
+        is_context_record=False, date_start__isnull=False
+    )
+    in_collection = set(
+        CollectionItem.objects.filter(item__in=items).values_list("item_id", flat=True)
+    )
+    shown = items.exclude(pk__in=in_collection)
+    places = {}
+    textiles = {}
+    for item_id, label in (
+        ItemTerm.objects.filter(item__in=items, role="textile_type")
+        .order_by("term__label")
+        .values_list("item_id", "term__label")
+    ):
+        textiles.setdefault(item_id, []).append(label)
+
+    def when(i):
+        return {"item": i.pk, "title": i.title, "date_start": i.date_start,
+                "date_end": i.date_end, "date_display": i.date_display,
+                "textile_types": textiles.get(i.pk, [])}  # fmt: skip
+
+    events = []
+    links = (
+        ItemPlace.objects.filter(item__in=shown)
+        .exclude(role="textile_place_named")
+        .select_related("item", "place__placegeometry")
+    )
+    for link in links:
+        if (place_id := _map_place(link.place, places)) is not None:
+            events.append({**when(link.item), "place": place_id, "activity": link.activity,
+                           "role": link.role, "certainty": link.certainty})  # fmt: skip
+
+    routes = []
+    legs = Movement.objects.filter(item__in=shown).select_related(
+        "item", "from_place__placegeometry", "to_place__placegeometry"
+    )
+    for m in legs.order_by("item_id", "leg"):
+        start, end = _map_place(m.from_place, places), _map_place(m.to_place, places)
+        if start is not None and end is not None:
+            ends = [(places[i]["lat"], places[i]["lng"]) for i in (start, end)]
+            routes.append({**when(m.item), "from": start, "to": end, "leg": m.leg,
+                           "order_status": m.order_status, "certainty": m.certainty,
+                           "path": sea_path(*ends, m.item.date_start)})  # fmt: skip
+
+    collections = []
+    for c in (
+        Collection.objects.filter(collectionitem__item__in=items)
+        .distinct()
+        .select_related("marker_place__placegeometry")
+    ):
+        if (place_id := _map_place(c.marker_place, places)) is not None:
+            members = items.filter(collectionitem__collection=c).order_by("item_id")
+            collections.append({"name": c.name, "place": place_id, "activity": c.activity,
+                                "items": [when(i) for i in members]})  # fmt: skip
+
+    return JsonResponse({"places": places, "events": events, "routes": routes,
+                         "collections": collections})  # fmt: skip
+
+
+def map_page(request):
+    activity_chips = [
+        ("production", "Production", "bg-tag-green text-madras-green"),
+        ("circulation", "Circulation", "bg-tag-gold text-madras-gold"),
+        ("consumption", "Consumption", "bg-tag-red text-madras-red"),
+        ("other", "Depicted or discussed", "bg-paper-2 text-sub"),
+        ("routes", "Routes", "bg-tag-gold text-madras-gold"),
+    ]
+    return render(request, "database/map.html", {"activity_chips": activity_chips})

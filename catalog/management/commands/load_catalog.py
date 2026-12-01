@@ -61,6 +61,7 @@ class Command(BaseCommand):
             call_command(
                 "load_glossary", stdout=self.stdout
             )  # not in the CSV build package
+            call_command("load_boundaries", stdout=self.stdout)  # nor these
             for line in link_legacy_images():  # images uploaded on the old site
                 self.stdout.write(line)
         self.stdout.write(self.style.SUCCESS("Catalog loaded."))
