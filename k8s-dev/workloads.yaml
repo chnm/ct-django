@@ -50,6 +50,9 @@ apiVersion: batch/v1
 kind: CronJob
 metadata: { name: developer-refresh }
 spec:
+  # Paused while the PI reviews the restructured catalog, which is loaded by hand
+  # (production has no catalog data yet, so a refresh would empty it). Remove to resume.
+  suspend: true
   schedule: "30 5 * * *"
   jobTemplate:
     spec:
