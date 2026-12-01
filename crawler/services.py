@@ -1,353 +1,213 @@
-# crawler/services.py
+"""HTTP access for crawls, and the V&A and Cooper Hewitt record builders."""
+
+import json
 import logging
+import os
+from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 import backoff
 import requests
 from django.conf import settings
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from ratelimit import limits, sleep_and_retry
 
-from .models import StagedMuseumItem
+from catalog.linking import LinkError, _check_public, fetch
+
+from .staging import Fetched
 
 logger = logging.getLogger(__name__)
+
+VAM_IMAGE_SIZE = "full/!1000,1000/0/default.jpg"  # IIIF: fit within 1000px
+MAX_JSON_BYTES = 20 * 1024 * 1024  # long IIIF manifests run to megabytes
+
+
+def api_key(source):
+    """The source's API key from server settings or the environment; never stored in the database."""
+    if not source.api_key_setting:
+        return None
+    key = getattr(settings, source.api_key_setting, None) or os.environ.get(
+        source.api_key_setting
+    )
+    if not key:
+        raise LinkError(
+            f"The server setting {source.api_key_setting} is empty; ask the sysadmin to set it."
+        )
+    return key
+
+
+def query(source, **extra):
+    """The source's query settings plus its API key and any per-request values."""
+    params = {**(source.params or {}), **extra}
+    if source.api_key_param and (key := api_key(source)):
+        params[source.api_key_param] = key
+    return params
 
 
 class MuseumAPIClient:
     def __init__(self):
         self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "User-Agent": "threadbare/0.1",
-                "Accept": "application/json",
-            }
-        )
 
     @sleep_and_retry
     @limits(calls=100, period=60)
-    @backoff.on_exception(
-        backoff.expo, (requests.exceptions.RequestException), max_tries=10
-    )
-    def fetch_cooper_hewitt(self):
-        logger.info("Starting Cooper-Hewitt fetch process...")
-
-        # Log the URL construction
-        url = (
-            "https://api.collection.cooperhewitt.org/rest/"
-            "?method=cooperhewitt.exhibitions.getObjects"
-            f"&access_token={settings.COOPER_HEWITT_API_KEY}"
-            "&query=Connecting%20Threads"
-        )
-        logger.info(
-            f"Making request to Cooper-Hewitt API at: {url.replace(settings.COOPER_HEWITT_API_KEY, '[REDACTED]')}"
-        )
-
+    @backoff.on_exception(backoff.expo, LinkError, max_tries=3)
+    def get_json(self, url, params=None):
+        """GET JSON from an admin-configured URL, with the same guards as "Add from link"."""
+        if params:
+            url = f"{url}{'&' if '?' in url else '?'}{urlencode(params, doseq=True)}"
+        _, _, body = fetch(url, self.session, max_bytes=MAX_JSON_BYTES)
+        if body is None:
+            raise LinkError("That address returned an image, not data.")
         try:
-            # Log the request start
-            logger.info("Sending request to Cooper-Hewitt API...")
-            response = self.session.get(url)
-            logger.info(f"Received response with status code: {response.status_code}")
-
-            # Check response status
-            response.raise_for_status()
-
-            # Parse JSON response
-            logger.info("Parsing JSON response...")
-            data = response.json()
-            total_items = len(data.get("objects", []))
-            logger.info(f"Found {total_items} items in response")
-
-            items_created = 0
-            items_updated = 0
-            items_errored = 0
-
-            # Process each item
-            logger.info("Beginning to process items...")
-            for index, item in enumerate(data.get("objects", []), 1):
-                try:
-                    logger.debug(
-                        f"Processing item {index}/{total_items} (ID: {item.get('id')})"
-                    )
-
-                    # Get image URLs
-                    images = item.get("images", [])
-                    thumbnail_url = ""
-                    if images:
-                        # Get the first image's thumbnail (size 'sq' is usually thumbnail)
-                        first_image = images[0]
-                        if "sq" in first_image:
-                            thumbnail_url = first_image["sq"]["url"]
-                        elif "z" in first_image:
-                            thumbnail_url = first_image["z"]["url"]
-
-                    # Prepare image download
-                    image_file = None
-                    if thumbnail_url:
-                        filename = f"{item.get('id', 'unknown')}.jpg"
-                        image_file = self.download_image(thumbnail_url, filename)
-
-                    # Prepare the default values
-                    defaults = {
-                        "title": item.get("title", ""),
-                        "date": item.get("date", ""),
-                        "description": item.get("description")
-                        or item.get("gallery_text")
-                        or item.get("label_text", ""),
-                        "item_type": item.get("type", ""),
-                        "medium": item.get("medium", ""),
-                        "url": item.get("url", ""),
-                        "country": item.get("woe:country_name", ""),
-                        "archive": "Cooper-Hewitt, Smithsonian Design Museum",
-                        "manifest": "",  # Cooper-Hewitt doesn't seem to have IIIF manifests
-                        "thumbnail": thumbnail_url,
-                        "api_response": item,
-                        "is_reviewed": False,
-                        "published": False,
-                    }
-
-                    # Use update_or_create to either update existing or create new
-                    staged_item, created = StagedMuseumItem.objects.update_or_create(
-                        id=item.get("id"), defaults=defaults
-                    )
-
-                    # Save the image if we have one
-                    if image_file:
-                        try:
-                            staged_item.image.save(
-                                image_file.name, image_file, save=False
-                            )
-                            logger.info(
-                                f"Successfully saved image for {item.get('id')}"
-                            )
-                        except Exception as e:
-                            logger.error(
-                                f"Failed to save image for {item.get('id')}: {e!s}"
-                            )
-
-                    # Update review notes after we know if it was created or updated
-                    staged_item.review_notes = (
-                        "Initial fetch from API" if created else "Data updated from API"
-                    )
-                    staged_item.save()
-
-                    if created:
-                        items_created += 1
-                        logger.info(
-                            f"Created new item: {item.get('id')} - {item.get('title', 'No title')}"
-                        )
-                    else:
-                        items_updated += 1
-                        logger.info(
-                            f"Updated existing item: {item.get('id')} - {item.get('title', 'No title')}"
-                        )
-
-                except Exception as e:
-                    items_errored += 1
-                    logger.error(
-                        f"Error processing item {item.get('id', 'unknown ID')}: {e!s}"
-                    )
-                    continue
-
-            # Log final summary
-            logger.info("Cooper-Hewitt fetch complete:")
-            logger.info(f"- Items created: {items_created}")
-            logger.info(f"- Items updated: {items_updated}")
-            logger.info(f"- Items errored: {items_errored}")
-            logger.info(f"- Total processed: {items_created + items_updated}")
-
-            return items_created, items_updated
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"HTTP Request failed: {e!s}")
-            raise
-        except ValueError as e:
-            logger.error(f"JSON parsing failed: {e!s}")
-            raise
-        except Exception as e:
-            logger.error(f"Unexpected error during fetch: {e!s}")
-            raise
-
-    def download_image(self, image_url, filename):
-        """
-        Download an image from a URL and return a Django ContentFile
-        """
-        try:
-            logger.info(f"Downloading image from: {image_url}")
-            response = self.session.get(image_url, timeout=30)
-            response.raise_for_status()
-
-            # Create a ContentFile from the image data
-            return ContentFile(response.content, name=filename)
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"Failed to download image {image_url}: {e!s}")
-            return None
-        except Exception as e:
-            logger.error(f"Unexpected error downloading image {image_url}: {e!s}")
-            return None
+            return json.loads(body)
+        except ValueError:
+            raise LinkError("That address did not return JSON.") from None
 
     @sleep_and_retry
-    @limits(calls=100, period=60)
+    @limits(calls=1, period=2)  # Cooper Hewitt's unkeyed limit is 1/s and 30/min
     @backoff.on_exception(
-        backoff.expo, (requests.exceptions.RequestException), max_tries=10
+        backoff.expo, requests.exceptions.RequestException, max_tries=5
     )
-    def fetch_vam(self):
-        logger.info("Starting V&A Museum fetch process...")
+    def graphql(self, url, query_text):
+        _check_public(url)
+        response = self.session.post(url, json={"query": query_text}, timeout=60)
+        response.raise_for_status()
+        data = response.json()
+        if data.get("errors"):
+            raise LinkError(f"The API answered: {data['errors'][0].get('message')}")
+        return data
 
-        # Construct the URL with parameters
-        base_url = "https://api.vam.ac.uk/v2/objects/search"
-        params = {
-            "id_category": "THES381162",  # ConnThreads project tag
-            "order_sort": "asc",
-            "page": 1,
-            "page_size": 100,
-        }
-        logger.info(f"Making request to V&A API at: {base_url} with params: {params}")
-
+    def download_image(self, url, name):
+        """Save an image to media storage; returns the storage key, or None on failure."""
         try:
-            # Log the request start
-            logger.info("Sending request to V&A API...")
-            response = self.session.get(base_url, params=params)
-            logger.info(f"Received response with status code: {response.status_code}")
-
-            # Check response status
+            # shortcut: the URL comes from the museum's own API answer, not the admin, so
+            # only its first hop is checked; route through linking.fetch if that changes.
+            _check_public(url)
+            response = self.session.get(url, timeout=30)
             response.raise_for_status()
+            return default_storage.save(name, ContentFile(response.content))
+        except (requests.exceptions.RequestException, LinkError) as e:
+            logger.error("Failed to download image %s: %s", url, e)
+            return None
 
-            # Parse JSON response
-            logger.info("Parsing JSON response...")
-            data = response.json()
-            total_items = len(data.get("records", []))
-            logger.info(f"Found {total_items} items in response")
 
-            items_created = 0
-            items_updated = 0
-            items_errored = 0
+def _year(iso):
+    return int(iso[:4]) if iso and iso[:4].isdigit() else None
 
-            # Process each item
-            logger.info("Beginning to process items...")
-            for index, record in enumerate(data.get("records", []), 1):
-                try:
-                    logger.debug(
-                        f"Processing item {index}/{total_items} (ID: {record.get('systemNumber')})"
-                    )
 
-                    # Search hits carry no clusters/description; pull the full
-                    # object record for physicalDescription and materials.
-                    try:
-                        full = (
-                            self.session.get(
-                                f"https://api.vam.ac.uk/v2/object/{record['systemNumber']}"
-                            )
-                            .json()
-                            .get("record", {})
-                        )
-                    except Exception as e:
-                        logger.warning(
-                            f"Could not fetch full record for {record.get('systemNumber')}: {e!s}"
-                        )
-                        full = {}
+def _texts(entries, key="text"):
+    return ", ".join(e[key] for e in entries if e.get(key))
 
-                    object_type = record.get("objectType", "")
-                    material = ", ".join(
-                        m["text"] for m in full.get("materials", []) if m.get("text")
-                    )
-                    place = record.get("_primaryPlace", "")
 
-                    # Construct V&A collections item page URL
-                    url = (
-                        f"https://collections.vam.ac.uk/item/{record['systemNumber']}/"
-                    )
+def vam_fetched(hit, full, source):
+    """Build a Fetched from a V&A search hit and its full object record."""
+    number = hit["systemNumber"]
+    images = hit.get("_images") or {}
+    production = (full.get("productionDates") or [{}])[0].get("date") or {}
+    date_text = production.get("text") or hit.get("_primaryDate", "")
+    place = hit.get("_primaryPlace") or (
+        (full.get("placesOfOrigin") or [{}])[0].get("place", {}).get("text", "")
+    )
+    object_type = full.get("objectType") or hit.get("objectType", "")
+    titles = [t["title"] for t in full.get("titles", []) if t.get("title")]
+    title = (
+        titles[0]
+        if titles
+        else ", ".join(p for p in [object_type, place, date_text] if p)
+    )
+    dimensions = "; ".join(
+        f"{d['dimension']} {d['value']} {d['unit']}".strip()
+        for d in full.get("dimensions", [])
+        if d.get("value")
+    )
+    modified = full.get("recordModificationDate")
+    return Fetched(
+        source=source,
+        identifier=number,
+        payload=full or hit,
+        title=f"{title} ({source.short_name} {number})",
+        summary=(
+            full.get("briefDescription") or full.get("summaryDescription") or ""
+        ).strip(),
+        source_url=f"https://collections.vam.ac.uk/item/{number}/",
+        date_text=date_text,
+        date_start=_year(production.get("earliest")),
+        date_end=_year(production.get("latest")),
+        place=place,
+        maker=(hit.get("_primaryMaker") or {}).get("name", ""),
+        image_url=(
+            (images["_iiif_image_base_url"] + VAM_IMAGE_SIZE)
+            if images.get("_iiif_image_base_url")
+            else images.get("_primary_thumbnail", "")
+        ),
+        thumbnail_url=images.get("_primary_thumbnail", ""),
+        manifest_url=images.get("_iiif_presentation_url", ""),
+        source_updated=(
+            datetime.fromisoformat(modified).replace(tzinfo=UTC) if modified else None
+        ),
+        detail={
+            "object_type": object_type,
+            "materials_techniques": full.get("materialsAndTechniques")
+            or "; ".join(x for x in [_texts(full.get("materials", [])),
+                                     _texts(full.get("techniques", []))] if x),  # fmt: skip
+            "physical_description": full.get("physicalDescription", ""),
+            "dimensions_text": dimensions,
+            "accession_number": full.get("accessionNumber")
+            or hit.get("accessionNumber", ""),
+            "credit_line": full.get("creditLine", ""),
+            "marks_inscriptions": "; ".join(
+                m["content"]
+                for m in full.get("marksAndInscriptions", [])
+                if m.get("content")
+            ),
+            "object_history": full.get("objectHistory", ""),
+        },
+    )
 
-                    # Get manifest and thumbnail URLs
-                    manifest_url = record.get("_images", {}).get(
-                        "_iiif_presentation_url", ""
-                    )
-                    thumbnail_url = record.get("_images", {}).get(
-                        "_primary_thumbnail", ""
-                    )
 
-                    # Prepare image download
-                    image_file = None
-                    if thumbnail_url:
-                        # Use the thumbnail URL directly as it's more reliable
-                        filename = f"{record['systemNumber']}.jpg"
-                        image_file = self.download_image(thumbnail_url, filename)
+def _values(items):
+    """Cooper Hewitt GraphQL fields are lists of {value: ...} or plain strings."""
+    out = []
+    for x in items or []:
+        v = x.get("value") if isinstance(x, dict) else x
+        if v:
+            out.append(str(v))
+    return out
 
-                    # Prepare the default values
-                    defaults = {
-                        "title": record.get("_primaryTitle") or object_type,
-                        "date": record.get("_primaryDate", ""),
-                        "description": full.get("physicalDescription")
-                        or full.get("briefDescription", ""),
-                        "item_type": object_type,
-                        "medium": material,
-                        "url": url,
-                        "country": place,
-                        "archive": "Victoria and Albert Museum",
-                        "manifest": manifest_url,
-                        "thumbnail": thumbnail_url,
-                        "api_response": record,
-                        "is_reviewed": False,
-                        "published": False,
-                    }
 
-                    # Use update_or_create to either update existing or create new
-                    staged_item, created = StagedMuseumItem.objects.update_or_create(
-                        id=record["systemNumber"], defaults=defaults
-                    )
+def cooper_hewitt_fetched(record, source):
+    """Map a Cooper Hewitt GraphQL object record (api.cooperhewitt.org, see #62)."""
 
-                    # Save the image if we have one
-                    if image_file:
-                        try:
-                            staged_item.image.save(
-                                image_file.name, image_file, save=False
-                            )
-                            logger.info(
-                                f"Successfully saved image for {record['systemNumber']}"
-                            )
-                        except Exception as e:
-                            logger.error(
-                                f"Failed to save image for {record['systemNumber']}: {e!s}"
-                            )
+    def first(items):
+        return next(iter(_values(items)), "")
 
-                    # Update review notes after we know if it was created or updated
-                    staged_item.review_notes = (
-                        "Initial fetch from API" if created else "Data updated from API"
-                    )
-                    staged_item.save()
-
-                    if created:
-                        items_created += 1
-                        logger.info(
-                            f"Created new item: {record['systemNumber']} - {defaults['title']}"
-                        )
-                    else:
-                        items_updated += 1
-                        logger.info(
-                            f"Updated existing item: {record['systemNumber']} - {defaults['title']}"
-                        )
-
-                except Exception as e:
-                    items_errored += 1
-                    logger.error(
-                        f"Error processing item {record.get('systemNumber', 'unknown ID')}: {e!s}"
-                    )
-                    continue
-
-            # Log final summary
-            logger.info("V&A fetch complete:")
-            logger.info(f"- Items created: {items_created}")
-            logger.info(f"- Items updated: {items_updated}")
-            logger.info(f"- Items errored: {items_errored}")
-            logger.info(f"- Total processed: {items_created + items_updated}")
-
-            return items_created, items_updated
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"HTTP Request failed: {e!s}")
-            raise
-        except ValueError as e:
-            logger.error(f"JSON parsing failed: {e!s}")
-            raise
-        except Exception as e:
-            logger.error(f"Unexpected error during fetch: {e!s}")
-            raise
+    summary = record.get("summary") or {}
+    geo = record.get("geography") if isinstance(record.get("geography"), dict) else {}
+    media = (record.get("multimedia") or [{}])[0] or {}
+    classification = (record.get("classification") or [{}])[0] or {}
+    accession = next((i["value"] for i in record.get("identifier") or []
+                      if i.get("type") == "accession number"), "")  # fmt: skip
+    thumbnail = (media.get("preview") or {}).get("url", "")
+    identifier = record.get("collectionsOnlineId") or record.get("id")
+    title = (
+        summary.get("title") or first(record.get("title")) or first(record.get("name"))
+    )
+    return Fetched(
+        source=source,
+        identifier=str(identifier),
+        payload=record,
+        title=f"{title or identifier} ({source.short_name} {identifier})",
+        summary="\n\n".join(_values(record.get("description"))),
+        source_url=f"https://www.si.edu/object/chndm_{accession}" if accession else "",
+        date_text=first(record.get("date")),
+        place=(geo.get("country") or {}).get("value") or geo.get("name") or "",
+        image_url=(media.get("large") or {}).get("url") or thumbnail,
+        thumbnail_url=thumbnail,
+        detail={
+            "object_type": (classification.get("summary") or {}).get("title")
+            or first(record.get("name")),
+            "materials_techniques": ", ".join(_values(record.get("medium"))),
+            "accession_number": accession,
+        },
+    )

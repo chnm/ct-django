@@ -1,0 +1,29 @@
+{% extends "admin/change_list.html" %}
+{% load i18n %}
+
+{% block content %}
+    <div class="mb-4 rounded-md border border-base-200 p-4 dark:border-base-800">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-semibold">{% trans "Crawl a source" %}</span>
+            <span class="text-sm">
+                <a href="{% url 'admin:crawler_crawlsource_changelist' %}" class="underline">{% trans "Manage sources" %}</a> ·
+                <a href="{% url 'admin:crawler_crawlrun_changelist' %}" class="underline">{% trans "Run history" %}</a>
+            </span>
+        </div>
+        {% for source, last in crawl_sources %}
+            <div class="flex flex-wrap items-center gap-3 border-t border-base-200 py-2 text-sm dark:border-base-800">
+                {% if has_add_permission %}
+                    <a href="{% url 'admin:crawler_crawlsource_run_crawl' source.pk %}"
+                       class="inline-flex items-center rounded-md bg-primary-600 px-3 py-1.5 text-white hover:bg-primary-700">{% trans "Run" %} {{ source.name }}</a>
+                    <a href="{% url 'admin:crawler_crawlsource_preview_crawl' source.pk %}" class="underline">{% trans "Preview" %}</a>
+                {% else %}
+                    <span class="font-medium">{{ source.name }}</span>
+                {% endif %}
+                <span class="text-base-500">{{ last }}</span>
+            </div>
+        {% empty %}
+            <p class="text-sm">{% trans "No sources are switched on." %} <a href="{% url 'admin:crawler_crawlsource_changelist' %}" class="underline">{% trans "Add or enable one" %}</a>.</p>
+        {% endfor %}
+    </div>
+    {{ block.super }}
+{% endblock %}

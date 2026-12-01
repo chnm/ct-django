@@ -1,0 +1,48 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl">
+  <h1 class="mb-2 text-xl font-semibold text-font-important-light dark:text-font-important-dark">Load the catalog from a database package</h1>
+  <p class="mb-4 text-sm">
+    Fills an empty catalog from the CSV files of a database build package (one file per table:
+    item.csv, place.csv, agent.csv and so on). It loads everything or nothing: if any file has a
+    problem, nothing is saved and the error is shown below.
+  </p>
+
+  {% if catalog_has_rows and not output %}
+    <p class="mb-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950">
+      The catalog already has records, so a load will be refused: it never loads over existing
+      records. This page is for a new or freshly reset database.
+    </p>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="mb-8 rounded-md border border-base-200 p-6 dark:border-base-800">
+    {% csrf_token %}
+    {% for field in form %}
+      <div class="mb-5">
+        <label for="{{ field.id_for_label }}" class="mb-2 block text-sm font-semibold">{{ field.label }}</label>
+        {{ field }}
+        {% for error in field.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
+        <p class="mt-2 text-xs text-base-500">{{ field.help_text }}</p>
+      </div>
+    {% endfor %}
+    <button type="submit" class="rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">Load the package</button>
+    <a href="{% url 'admin:catalog_item_changelist' %}" class="ml-3 text-sm">Cancel</a>
+  </form>
+
+  {% if output %}
+    <h2 class="mb-3 text-base font-semibold">What was loaded</h2>
+    <pre class="mb-6 overflow-x-auto rounded-md bg-base-50 p-4 text-xs dark:bg-base-900">{{ output }}</pre>
+  {% endif %}
+
+  <h2 class="mb-3 text-base font-semibold">Making the zip</h2>
+  <p class="mb-6 text-sm">
+    Zip the package's <code>csv</code> folder (on a Mac: right-click it, then Compress). The
+    files must sit together in one folder; anything that isn't a CSV is ignored. The textile
+    glossary is loaded too, from the copy kept with the site.
+  </p>
+</div>
+{% endblock %}
