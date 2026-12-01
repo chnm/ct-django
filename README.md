@@ -164,17 +164,20 @@ Both Staged Museum Items and Textile Records support comprehensive data export:
 
 Production runs on the RRCHNM k0s cluster through Argo CD, using the shared
 [k8s-django](https://forge.rrchnm.internal/rrchnm-systems/k8s-django)
-components. `k8s/` is the overlay Argo CD syncs from `main`. CI builds the
+components. `k8s/prod/` is the overlay Argo CD syncs from `main`. CI builds the
 image, publishes it to `oci.rrchnm.internal/rrchnm/ct-django` and pins its
-digest in `k8s/kustomization.yaml`. Media live in the Garage bucket
+digest in `k8s/prod/kustomization.yaml`. Media live in the Garage bucket
 `connectingthreads.co.uk`, served same-origin at `/media/`.
 
-`k8s-dev/` is the separate, publicly accessible development deployment from
+`k8s/devl/` is the separate, publicly accessible development deployment from
 `preview`, with `DEBUG=False` and noindex headers.
 It uses the shared developer Postgres, refreshed and sanitized from production
 backups only on request (`make developer-refresh APP=connectingthreads` from infra).
 Scheduled refreshes are suspended; manual refreshes discard dev edits and personal
-copies. There is no dev database backup. Setup and activation: [CT development site](https://docs.rrchnm.org/guides/connectingthreads-development/).
+copies. The refresh patch is `k8s/devl/developer-refresh.yaml`; its reusable
+implementation remains in `k8s-django`. There is no dev database backup.
+The old `k8s/` and `k8s-dev/` entrypoints forward to these overlays during the
+infra path migration. Setup and activation: [CT development site](https://docs.rrchnm.org/guides/connectingthreads-development/).
 
 ## Contributing
 
