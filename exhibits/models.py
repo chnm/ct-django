@@ -1,10 +1,15 @@
+import re
+from itertools import zip_longest
+
 from django.db import models
+from django.utils.safestring import mark_safe
 from modelcluster.contrib.taggit import ClusterTaggableManager
 from modelcluster.fields import ParentalKey, ParentalManyToManyField
 from taggit.models import TaggedItemBase
 from wagtail.admin.panels import FieldPanel, InlinePanel, MultiFieldPanel
 from wagtail.fields import RichTextField
 from wagtail.models import Orderable, Page
+from wagtail.rich_text import expand_db_html
 from wagtail.search import index
 from wagtail.snippets.models import register_snippet
 
@@ -55,6 +60,19 @@ class GeneralPageThreeColumn(Page):
         FieldPanel("column_two"),
         FieldPanel("column_three"),
     ]
+
+    def grid_cells(self):
+        """The columns split at their horizontal rules, row by row, so one grid lines up each
+        row (e.g. team members) across columns. A column with no rules is a single cell."""
+        columns = [
+            [
+                mark_safe(chunk)
+                for chunk in re.split(r"<hr\s*/?>", expand_db_html(text or ""))
+                if re.sub(r"<p[^>]*>\s*</p>|\s", "", chunk)  # skip empty paragraphs
+            ]
+            for text in (self.column_one, self.column_two, self.column_three)
+        ]
+        return [cell for row in zip_longest(*columns, fillvalue="") for cell in row]
 
 
 class ExhibitHome(Page):

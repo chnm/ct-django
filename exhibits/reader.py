@@ -2,10 +2,6 @@
 
 from dataclasses import dataclass, field
 
-from django.utils.html import strip_tags
-
-WORDS_PER_MINUTE = 200
-
 
 @dataclass
 class Section:
@@ -22,7 +18,6 @@ class Reader:
     chapter_total: int
     sections: list[Section] = field(default_factory=list)
     total: int = 0
-    reading_minutes: int = 1
     current: Section | None = None
     previous: Section | None = None
     next: Section | None = None
@@ -41,7 +36,10 @@ def reader_for(page):
     if isinstance(page, ExhibitHome):
         home, current_page = page, None
     else:
-        home = page.get_ancestors().type(ExhibitHome).specific().last() or page.get_parent().specific
+        home = (
+            page.get_ancestors().type(ExhibitHome).specific().last()
+            or page.get_parent().specific
+        )
         current_page = page
 
     section_pages = [
@@ -49,10 +47,11 @@ def reader_for(page):
     ]
     sections = [Section(p, i, p.url, p.title) for i, p in enumerate(section_pages, 1)]
 
-    chapters = list(ExhibitHome.objects.live().order_by("exhibit_display_order", "path"))
+    chapters = list(
+        ExhibitHome.objects.live().order_by("exhibit_display_order", "path")
+    )
     ids = [c.pk for c in chapters]
     idx = ids.index(home.pk) if home.pk in ids else 0
-    words = sum(len(strip_tags(p.body or "").split()) for p in section_pages)
 
     reader = Reader(
         home=home,
@@ -60,7 +59,6 @@ def reader_for(page):
         chapter_total=len(chapters),
         sections=sections,
         total=len(sections),
-        reading_minutes=max(1, round(words / WORDS_PER_MINUTE)),
         previous_chapter=chapters[idx - 1] if idx > 0 else None,
         next_chapter=chapters[idx + 1] if idx + 1 < len(chapters) else None,
     )
@@ -68,7 +66,9 @@ def reader_for(page):
         reader.next = sections[0] if sections else None
         return reader
 
-    position = next((i for i, s in enumerate(sections) if s.page.pk == current_page.pk), None)
+    position = next(
+        (i for i, s in enumerate(sections) if s.page.pk == current_page.pk), None
+    )
     if position is None:  # unpublished or orphaned preview: behave like the cover
         reader.next = sections[0] if sections else None
         return reader
