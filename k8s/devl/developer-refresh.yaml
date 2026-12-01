@@ -1,51 +1,4 @@
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata: { name: app }
-spec:
-  template:
-    spec:
-      priorityClassName: developer
-      containers:
-        - name: app
-          env:
-            - { name: DEBUG, value: "False" }
-            - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
-            - name: DB_NAME
-              value: connectingthreads
-              valueFrom: null
-          resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { cpu: "1", memory: 1Gi }
----
-apiVersion: batch/v1
-kind: Job
-metadata: { name: migrate }
-spec:
-  template:
-    spec:
-      priorityClassName: developer
-      containers:
-        - name: migrate
-          command: [python, manage.py, prepare_dev]
-          env:
-            - { name: DEBUG, value: "False" }
-            - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
-            - name: DB_NAME
-              value: connectingthreads
-              valueFrom: null
-          resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { cpu: "1", memory: 1Gi }
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata: { name: app }
-spec:
-  data:
-    - secretKey: DB_PASS
-      remoteRef: { key: eso/developer-apps, property: connectingthreads }
----
 apiVersion: batch/v1
 kind: CronJob
 metadata: { name: developer-refresh }
@@ -54,6 +7,8 @@ spec:
   # (production has no catalog data yet, so a refresh would empty it). Remove to resume.
   suspend: true
   schedule: "30 5 * * *"
+  # Keep the template for manual jobs; never schedule automatic refreshes.
+  suspend: true
   jobTemplate:
     spec:
       template:

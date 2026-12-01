@@ -20,3 +20,4 @@ htmlcov
 Dockerfile
 docker-compose.yml
 k8s/
+k8s-dev/
