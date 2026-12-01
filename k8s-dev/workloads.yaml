@@ -1,0 +1,92 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app }
+spec:
+  template:
+    spec:
+      priorityClassName: developer
+      containers:
+        - name: app
+          env:
+            - { name: DEBUG, value: "False" }
+            - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
+            - name: DB_NAME
+              value: connectingthreads
+              valueFrom: null
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: batch/v1
+kind: Job
+metadata: { name: migrate }
+spec:
+  template:
+    spec:
+      priorityClassName: developer
+      containers:
+        - name: migrate
+          command: [python, manage.py, prepare_dev]
+          env:
+            - { name: DEBUG, value: "False" }
+            - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
+            - name: DB_NAME
+              value: connectingthreads
+              valueFrom: null
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: app }
+spec:
+  data:
+    - secretKey: DB_PASS
+      remoteRef: { key: eso/developer-apps, property: connectingthreads }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: developer-refresh }
+spec:
+  schedule: "30 5 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          initContainers:
+            # Runs AFTER common SQL sanitization and BEFORE promotion. No
+            # production environment or database credentials enter this image.
+            - name: prepare-dev
+              image: app
+              command: [python, manage.py, prepare_dev]
+              envFrom:
+                - configMapRef: { name: app-env }
+                - secretRef: { name: app }
+              env:
+                - { name: DB_HOST, value: postgres.developer.svc.cluster.local }
+                - { name: DB_PORT, value: "5432" }
+                - { name: DB_NAME, value: connectingthreads_next }
+                - { name: DB_USER, value: developer_connectingthreads }
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                runAsGroup: 10001
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 100m, memory: 256Mi }
+                limits: { cpu: "1", memory: 1Gi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          containers:
+            - name: swap
+              command: [/bin/sh, /scripts/promote.sh]
+              args: []
+              volumeMounts:
+                - { name: promote, mountPath: /scripts, readOnly: true }
+          volumes:
+            - name: promote
+              configMap: { name: promote }
