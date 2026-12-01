@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, preview]
-    paths-ignore: [k8s/kustomization.yaml, k8s-dev/kustomization.yaml]
+    paths-ignore: [k8s/prod/kustomization.yaml, k8s/devl/kustomization.yaml]
   pull_request:
     branches: [main, preview]
 
@@ -22,7 +22,7 @@ jobs:
     uses: chnm/.github/.github/workflows/django--k0s.yml@33481c3e14d9ca408396865acec1ca1b3664110d # pinned; bump deliberately
     with:
       image: ${{ github.ref == 'refs/heads/preview' && 'rrchnm/ct-django-dev' || 'rrchnm/ct-django' }}
-      overlay: ${{ github.ref == 'refs/heads/preview' && 'k8s-dev' || 'k8s' }}
+      overlay: ${{ github.ref == 'refs/heads/preview' && 'k8s/devl' || 'k8s/prod' }}
       # Only the selected trusted branch publishes; pull requests only build.
       ref: ${{ github.ref == 'refs/heads/preview' && 'preview' || 'main' }}
     secrets:
