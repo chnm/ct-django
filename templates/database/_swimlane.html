@@ -1,38 +1,47 @@
-{# tailwind: bg-madras-green bg-madras-gold bg-madras-red bg-sub border-madras-green border-madras-gold border-madras-red border-sub #}
-{# Context: timeline (material.timeline.Timeline), optional highlight_label (str) #}
+{# Context: timeline (catalog.timeline.Timeline), optional highlight_label (str), optional brush (bool: drag to filter the table, list page only) #}
 <div class="rounded-lg border border-rule bg-white">
-  <div class="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-1">
-    <span class="lbl">Records over time &middot; by circulation</span>
-    <span class="lbl text-faint">
-      {% if highlight_label %}{{ highlight_label }}{% else %}{{ timeline.placed }} of {{ timeline.total }} records placed by circulation{% if timeline.undated %} &middot; {{ timeline.undated }} undated{% endif %}{% endif %}
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 pt-4 pb-1 font-mono text-[11.5px] text-faint">
+    <span>
+      {% if highlight_label %}{{ highlight_label }}{% else %}{{ timeline.placed }} of {{ timeline.total }} records shown{% if timeline.undated %} &middot; {{ timeline.undated }} undated{% endif %}{% if timeline.unassigned %} &middot; {{ timeline.unassigned }} with no circulation stage{% endif %}{% endif %}
     </span>
+    {% if brush %}
+      <span class="flex flex-wrap items-center gap-2" data-brush-controls>
+        <span aria-hidden="true">{% if timeline.selected %}Filtered to{% else %}Drag across the chart, or enter years:{% endif %}</span>
+        <label class="sr-only" for="brush-from">From year</label>
+        <input id="brush-from" type="number" inputmode="numeric" data-brush-from value="{{ timeline.selected.0|default:'' }}" placeholder="{{ timeline.domain.0 }}" class="w-[4.5rem] rounded border border-rule px-1.5 py-0.5 text-ink">
+        <span aria-hidden="true">&ndash;</span>
+        <label class="sr-only" for="brush-to">To year</label>
+        <input id="brush-to" type="number" inputmode="numeric" data-brush-to value="{{ timeline.selected.1|default:'' }}" placeholder="{{ timeline.domain.1 }}" class="w-[4.5rem] rounded border border-rule px-1.5 py-0.5 text-ink">
+        <button id="brush-apply" type="button" data-brush-apply class="rounded border border-rule px-2 py-0.5 text-sub hover:text-ink">Apply</button>
+        {% if timeline.selected %}<button id="brush-clear" type="button" data-brush-clear class="rounded border border-rule px-2 py-0.5 text-madras-red">Clear years</button>{% endif %}
+      </span>
+    {% endif %}
   </div>
   <svg viewBox="0 0 {{ timeline.width }} {{ timeline.height }}" width="100%" role="img"
-       aria-label="Timeline of records by circulation phase, {{ timeline.domain.0 }} to {{ timeline.domain.1 }}"
-       class="block px-2 pb-2" style="height:auto">
-    {% if timeline.band %}
-      <rect x="{{ timeline.band.0 }}" y="0" width="{{ timeline.band_width }}" height="{{ timeline.axis_y }}" fill="#9a7328" opacity=".08"/>
-    {% endif %}
+       aria-label="Records by circulation stage per five years, {{ timeline.domain.0 }} to {{ timeline.domain.1 }}{% for lane in timeline.lanes %}; {{ lane.label }}: {{ lane.count }}{% endfor %}"
+       class="block select-none px-2 pb-2{% if brush %} cursor-crosshair touch-none{% endif %}" style="height:auto"
+       {% if brush %}data-brush data-lo="{{ timeline.domain.0 }}" data-hi="{{ timeline.domain.1 }}" data-x0="{{ timeline.gutter }}" data-x1="{{ timeline.plot_right }}" data-width="{{ timeline.width }}"{% endif %}>
     {% for tick in timeline.ticks %}
-      <line x1="{{ tick.x }}" x2="{{ tick.x }}" y1="0" y2="{{ timeline.axis_y }}" stroke="#e4dfd3" stroke-width="1"/>
-      <text x="{{ tick.x }}" y="{{ timeline.axis_y|add:18 }}" text-anchor="middle" font-family="IBM Plex Mono, ui-monospace, monospace" font-size="11" fill="#9a978c">{{ tick.label }}</text>
+      <line x1="{{ tick.x }}" x2="{{ tick.x }}" y1="0" y2="{{ timeline.axis_y }}" stroke="#efe9dc" stroke-width="1"/>
+      <text x="{{ tick.x }}" y="{{ timeline.axis_y|add:18 }}" text-anchor="{% if forloop.first %}start{% elif forloop.last %}end{% else %}middle{% endif %}" font-family="IBM Plex Mono, ui-monospace, monospace" font-size="11" fill="#9a978c">{{ tick.label }}</text>
     {% endfor %}
+    {% if timeline.band %}
+      <rect x="{{ timeline.band.0 }}" y="0" width="{{ timeline.band_width }}" height="{{ timeline.axis_y }}" fill="#2a2823" opacity=".08"/>
+    {% endif %}
     {% for lane in timeline.lanes %}
-      <line x1="0" x2="{{ timeline.width }}" y1="{{ lane.y_bottom }}" y2="{{ lane.y_bottom }}" stroke="#efe9dc" stroke-width="1"/>
-      <text x="12" y="{{ lane.y_label }}" font-family="IBM Plex Mono, ui-monospace, monospace" font-size="11" font-weight="600" fill="{{ lane.hex }}">{{ lane.short }}</text>
-      {% for bar in lane.bars %}
-        <g opacity="{% if bar.dimmed %}.25{% else %}1{% endif %}">
-          <title>Record {{ bar.record_id }} &middot; {{ bar.year_text }}</title>
-          <a href="{% url 'textile_single' item_id=bar.record_id %}" tabindex="-1">
-            <line x1="{{ bar.x1 }}" x2="{{ bar.x2 }}" y1="{{ bar.y }}" y2="{{ bar.y }}" stroke="{{ lane.hex }}" stroke-width="{% if bar.highlighted %}3{% else %}2{% endif %}" stroke-linecap="round"/>
-            {% if bar.approximate %}
-              <line x1="{{ bar.x1 }}" x2="{{ bar.x1 }}" y1="{{ bar.y|add:-4 }}" y2="{{ bar.y|add:4 }}" stroke="{{ lane.hex }}" stroke-width="1"/>
-              <line x1="{{ bar.x2 }}" x2="{{ bar.x2 }}" y1="{{ bar.y|add:-4 }}" y2="{{ bar.y|add:4 }}" stroke="{{ lane.hex }}" stroke-width="1"/>
-            {% endif %}
-            <circle cx="{{ bar.xn }}" cy="{{ bar.y }}" r="{% if bar.highlighted %}4{% else %}3{% endif %}" fill="{{ lane.hex }}"/>
-          </a>
-        </g>
+      <text x="{{ timeline.gutter }}" y="{{ lane.y_label }}" font-family="IBM Plex Mono, ui-monospace, monospace" font-size="{% if timeline.width < 1000 %}10{% else %}11{% endif %}" font-weight="600" fill="{{ lane.hex }}">{{ lane.label }} &middot; {{ lane.count }}</text>
+      {% for span in lane.spans %}
+        <rect x="{{ span.x }}" y="{{ lane.y_top }}" width="{{ span.w }}" height="{{ lane.row_h }}" fill="{{ lane.hex }}" opacity="{% if span.highlighted %}.3{% elif span.dimmed %}.03{% else %}.08{% endif %}"><title>Record {{ span.record_id }} &middot; {{ span.year_text }}</title></rect>
       {% endfor %}
+      {% for bin in lane.bins %}
+        {% if not brush %}<a href="{% url 'database' %}?year_range={{ bin.start }}-{{ bin.end }}&amp;circulation={{ lane.code }}">{% endif %}
+        <rect x="{{ bin.x }}" y="{{ bin.y }}" width="{{ bin.w }}" height="{{ bin.h }}" fill="{% if bin.highlighted %}#2a2823{% else %}{{ lane.hex }}{% endif %}" opacity="{% if bin.dimmed %}.3{% else %}1{% endif %}"><title>{{ lane.label }}, {{ bin.start }}&ndash;{{ bin.end }}: {{ bin.count }} record{{ bin.count|pluralize }}</title></rect>
+        {% if not brush %}</a>{% endif %}
+      {% endfor %}
+      <line x1="{{ timeline.gutter }}" x2="{{ timeline.plot_right }}" y1="{{ lane.y_base }}" y2="{{ lane.y_base }}" stroke="#e4dfd3" stroke-width="1"/>
     {% endfor %}
+    {% if brush %}
+      <rect data-brush-rect x="{{ timeline.selection.0|default:0 }}" y="0" width="{{ timeline.selection.1|default:0 }}" height="{{ timeline.axis_y }}" fill="#20303f" fill-opacity=".07" stroke="#20303f" stroke-opacity=".5" stroke-dasharray="3 2" pointer-events="none"/>
+    {% endif %}
   </svg>
 </div>
