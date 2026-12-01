@@ -9,6 +9,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.core.management.color import no_style
 from django.db import connection, models, transaction
 
+from catalog.legacy_images import link_legacy_images
+
 BUCKET_PREFIX = "connectingthreads.co.uk/"
 
 # Columns in the CSVs that the models leave out on purpose; any other unknown column is an error.
@@ -59,6 +61,8 @@ class Command(BaseCommand):
             call_command(
                 "load_glossary", stdout=self.stdout
             )  # not in the CSV build package
+            for line in link_legacy_images():  # images uploaded on the old site
+                self.stdout.write(line)
         self.stdout.write(self.style.SUCCESS("Catalog loaded."))
 
     def load(self, model, path):

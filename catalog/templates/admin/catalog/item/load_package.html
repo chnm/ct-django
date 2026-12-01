@@ -34,9 +34,21 @@
   </form>
 
   {% if output %}
-    <h2 class="mb-3 text-base font-semibold">What was loaded</h2>
+    <h2 class="mb-3 text-base font-semibold">Result</h2>
     <pre class="mb-6 overflow-x-auto rounded-md bg-base-50 p-4 text-xs dark:bg-base-900">{{ output }}</pre>
   {% endif %}
+
+  <h2 class="mb-3 text-base font-semibold">Images from the old textile records</h2>
+  <p class="mb-3 text-sm">
+    Images uploaded to records on the old site are linked to the matching catalog records when
+    a package loads. If more were uploaded to the old records since, link them here. It is safe
+    to run again: images already linked are skipped. Each image keeps its public or private
+    setting, caption and alt text.
+  </p>
+  <form method="post" class="mb-8">
+    {% csrf_token %}
+    <button type="submit" name="link_images" value="1" class="rounded-md border border-base-200 px-4 py-2 text-sm font-medium dark:border-base-700">Link images from the old records</button>
+  </form>
 
   <h2 class="mb-3 text-base font-semibold">Making the zip</h2>
   <p class="mb-6 text-sm">

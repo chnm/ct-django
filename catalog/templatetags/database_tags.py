@@ -32,7 +32,8 @@ def public_images(item):
     """Images the public pages may show: only on records with a rights statement."""
     if not (item.rights_statement or "").strip():
         return []
-    return [m for m in item.media_set.all() if m.media_type == "image" and m.url]
+    return [m for m in item.media_set.all()
+            if m.media_type == "image" and m.is_public and m.url]  # fmt: skip
 
 
 @register.filter
