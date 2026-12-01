@@ -1,5 +1,11 @@
+import io
+import tempfile
+import zipfile
+from pathlib import Path
+
 from django import forms
 from django.contrib import admin, messages
+from django.core.management import CommandError, call_command
 from django.db import models
 from django.shortcuts import redirect, render
 from django.urls import path
@@ -8,6 +14,7 @@ from reversion.admin import VersionAdmin
 from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from unfold.decorators import display
 from unfold.widgets import (
+    UnfoldAdminFileFieldWidget,
     UnfoldAdminSelectWidget,
     UnfoldAdminTextareaWidget,
     UnfoldAdminTextInputWidget,
@@ -38,6 +45,45 @@ class AddFromLinkForm(forms.Form):
         help_text="Object for a physical thing; visual work for a painting, print or "
         "photograph; document for a text.",
     )
+
+
+class LoadPackageForm(forms.Form):
+    package = forms.FileField(
+        label="Database package (.zip)",
+        widget=UnfoldAdminFileFieldWidget,
+        help_text="A zip of the build package's CSV files (one per table, e.g. item.csv, "
+        "place.csv). Zipping the whole build folder works too.",
+    )
+
+
+MAX_PACKAGE_BYTES = 100 * 1024 * 1024  # unzipped; the 2026-11 package is about 2 MB
+
+
+def unpack_package(upload, dest):
+    """Extract the CSVs from an uploaded zip into dest; return the folder holding item.csv."""
+    try:
+        archive = zipfile.ZipFile(upload)
+    except zipfile.BadZipFile:
+        raise CommandError("That file is not a zip.") from None
+    csvs = [i for i in archive.infolist() if i.filename.lower().endswith(".csv")
+            and not i.filename.startswith("__MACOSX/")]  # fmt: skip
+    if sum(i.file_size for i in csvs) > MAX_PACKAGE_BYTES:
+        raise CommandError("That zip is too large to be a database package.")
+    folders = {
+        Path(i.filename).parent for i in csvs if Path(i.filename).name == "item.csv"
+    }
+    if len(folders) != 1:
+        raise CommandError(
+            "The zip needs exactly one item.csv, with the other tables beside it."
+        )
+    (folder,) = folders
+    for info in csvs:
+        path = Path(info.filename)
+        if (
+            path.parent == folder
+        ):  # only the package's own folder; names can't climb out of dest
+            (dest / path.name).write_bytes(archive.read(info))
+    return dest
 
 
 # Every text column is a TextField; only these hold prose, the rest are short values.
@@ -282,10 +328,41 @@ class ItemAdmin(RecordAdmin):
                                            payload_text=source.raw, fetched_at=timezone.now())  # fmt: skip
         return item
 
+    def load_package(self, request):
+        """Load the catalog from an uploaded build package, into an empty catalog only."""
+        if not request.user.is_superuser:
+            return redirect("admin:catalog_item_changelist")
+        form = LoadPackageForm(request.POST or None, request.FILES or None)
+        output = None
+        if request.method == "POST" and form.is_valid():
+            out = io.StringIO()
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    folder = unpack_package(form.cleaned_data["package"], Path(tmp))
+                    call_command("load_catalog", folder, stdout=out)
+            except CommandError as e:
+                form.add_error("package", str(e))
+            else:
+                messages.success(request, "Catalog loaded.")
+            output = out.getvalue()
+        context = {
+            **self.admin_site.each_context(request),
+            "opts": self.model._meta,
+            "title": "Load the catalog from a database package",
+            "form": form,
+            "output": output,
+            "catalog_has_rows": m.Item.objects.exists(),
+        }
+        return render(request, "admin/catalog/item/load_package.html", context)
+
     def get_urls(self):
-        link = [path("add-from-link/", self.admin_site.admin_view(self.add_from_link),
-                     name="catalog_item_add_from_link")]  # fmt: skip
-        return link + super().get_urls()
+        extra = [
+            path("add-from-link/", self.admin_site.admin_view(self.add_from_link),
+                 name="catalog_item_add_from_link"),
+            path("load-package/", self.admin_site.admin_view(self.load_package),
+                 name="catalog_item_load_package"),
+        ]  # fmt: skip
+        return extra + super().get_urls()
 
 
 @admin.action(description="Promote selected reviewed items to Records (private)")

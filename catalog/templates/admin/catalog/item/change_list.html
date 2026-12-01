@@ -2,13 +2,19 @@
 {% load i18n %}
 
 {% block content %}
-    {% if has_add_permission %}
-        <div class="mb-4 flex gap-2">
+    <div class="mb-4 flex gap-2">
+        {% if has_add_permission %}
             <a href="{% url 'admin:catalog_item_add_from_link' %}"
                class="inline-flex items-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium rounded-md shadow-sm">
                 {% trans "Add from link" %}
             </a>
-        </div>
-    {% endif %}
+        {% endif %}
+        {% if request.user.is_superuser %}
+            <a href="{% url 'admin:catalog_item_load_package' %}"
+               class="inline-flex items-center px-4 py-2 border border-base-200 dark:border-base-700 text-sm font-medium rounded-md">
+                {% trans "Load database package" %}
+            </a>
+        {% endif %}
+    </div>
     {{ block.super }}
 {% endblock %}
