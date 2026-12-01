@@ -6,7 +6,7 @@ from pathlib import Path
 from django import forms
 from django.contrib import admin, messages
 from django.core.management import CommandError, call_command
-from django.db import models
+from django.db import models, transaction
 from django.shortcuts import redirect, render
 from django.urls import path
 from django.utils import timezone
@@ -22,6 +22,7 @@ from unfold.widgets import (
 )
 
 from catalog import models as m
+from catalog.legacy_images import link_legacy_images
 from catalog.linking import DEFAULT_RIGHTS, LinkError, inspect_link
 from config.admin_utils import admin_thumbnail, admin_thumbnail_placeholder
 
@@ -93,6 +94,7 @@ LONG_TEXT = {
     "text_body", "textile_term_as_written", "change_note", "basis", "variant_labels",
     "scope_note", "price_text_original", "physical_description", "object_history",
     "marks_inscriptions", "payload_text", "geojson", "original_value", "becomes",
+    "caption", "alt_text", "description",
 }  # fmt: skip
 
 
@@ -332,9 +334,19 @@ class ItemAdmin(RecordAdmin):
         """Load the catalog from an uploaded build package, into an empty catalog only."""
         if not request.user.is_superuser:
             return redirect("admin:catalog_item_changelist")
-        form = LoadPackageForm(request.POST or None, request.FILES or None)
-        output = None
-        if request.method == "POST" and form.is_valid():
+        if request.method == "POST" and "link_images" in request.POST:
+            with transaction.atomic():
+                report = link_legacy_images()
+            messages.success(request, "Images from the old records checked and linked.")
+            form, output = LoadPackageForm(), "\n".join(report)
+        else:
+            form = LoadPackageForm(request.POST or None, request.FILES or None)
+            output = None
+        if (
+            request.method == "POST"
+            and "link_images" not in request.POST
+            and form.is_valid()
+        ):
             out = io.StringIO()
             try:
                 with tempfile.TemporaryDirectory() as tmp:

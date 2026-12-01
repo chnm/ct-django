@@ -791,6 +791,26 @@ class Media(models.Model):
         null=True, blank=True, help_text="URL at the museum (thumbnail or manifest)."
     )
     is_primary = models.BooleanField(help_text="1 for the main image of the item.")
+    is_public = models.BooleanField(
+        default=True,
+        help_text="Show this image on the public site. The record also needs a rights statement.",
+    )
+    caption = models.TextField(
+        null=True, blank=True, help_text="Shown under the image."
+    )
+    alt_text = models.TextField(
+        null=True,
+        blank=True,
+        help_text="What the image shows, for people using screen readers.",
+    )
+    description = models.TextField(
+        null=True, blank=True, help_text="Notes about the image; not shown publicly."
+    )
+    rights_document = models.TextField(
+        null=True,
+        blank=True,
+        help_text="Storage path of the permission or rights document for this image.",
+    )
 
     class Meta:
         db_table = "media"
@@ -943,10 +963,23 @@ class ItemTerm(models.Model):
         "Term", models.PROTECT, db_column="term_id", help_text="The term."
     )
     role = models.TextField(
-        choices=[(r, r) for r in ["textile_type", "textile_form", "textile_pattern", "textile_colour",
-                                  "garment_category", "keyword", "subject", "circulation_stage",
-                                  "source_format", "source_genre", "legacy_theme"]],  # fmt: skip
-        help_text="How the term applies: textile_type, textile_form, textile_pattern, textile_colour, garment_category, keyword, subject, circulation_stage, source_format, source_genre, legacy_theme. keyword links point to the new keyword vocabulary (2026-11-03); legacy_theme keeps the old theme links that were used as keywords before."
+        choices=[
+            (r, r)
+            for r in [
+                "textile_type",
+                "textile_form",
+                "textile_pattern",
+                "textile_colour",
+                "garment_category",
+                "keyword",
+                "subject",
+                "circulation_stage",
+                "source_format",
+                "source_genre",
+                "legacy_theme",
+            ]
+        ],  # fmt: skip
+        help_text="How the term applies: textile_type, textile_form, textile_pattern, textile_colour, garment_category, keyword, subject, circulation_stage, source_format, source_genre, legacy_theme. keyword links point to the new keyword vocabulary (2026-11-03); legacy_theme keeps the old theme links that were used as keywords before.",
     )
     is_primary = models.BooleanField(
         help_text="For textile_type: 1 on the first-listed type. For subjects: 1 if from 'Primary Subjects'. 0 for other roles."

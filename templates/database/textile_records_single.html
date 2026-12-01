@@ -100,8 +100,9 @@
             <div class="space-y-4">
               {% for image in images %}
                 <figure class="overflow-hidden rounded-lg border border-rule bg-white">
-                  <img src="{{ image.url }}" alt="" class="w-full" loading="lazy">
+                  <img src="{{ image.url }}" alt="{{ image.alt_text|default:'' }}" class="w-full" loading="lazy">
                   <figcaption class="px-3 py-2 font-mono text-[11.5px] text-sub">
+                    {% if image.caption %}<span class="mb-1 block font-sans text-[13px] text-ink">{{ image.caption }}</span>{% endif %}
                     {{ item.rights_statement }}
                     {% if image.external_url and item.source_url %}<a href="{{ item.source_url }}" class="mt-1 block text-madras-red hover:underline" rel="noopener">View at original location{% if item.holding_institution %} ({{ item.holding_institution }}){% endif %} &rarr;</a>{% endif %}
                   </figcaption>
