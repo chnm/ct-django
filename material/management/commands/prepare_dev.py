@@ -11,7 +11,7 @@ from django.db import connection, transaction
 from reversion.models import Revision as ReversionRevision
 from wagtail.models import Comment, ModelLogEntry, PageLogEntry, Site
 
-from crawler.models import StagedMuseumItem
+from catalog.models import Item
 from material.models import TextileRecord
 
 
@@ -48,7 +48,7 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             if database == "connectingthreads_next":
-                StagedMuseumItem.objects.update(review_notes="", reviewed_by=None)
+                Item.objects.update(review_notes=None, created_by=None)
                 TextileRecord.objects.update(record_creator="")
                 ReversionRevision.objects.all().delete()
                 Comment.objects.all().delete()
