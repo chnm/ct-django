@@ -64,3 +64,14 @@ class WsgiThreadStackTests(SimpleTestCase):
         import config.wsgi  # noqa: F401
 
         self.assertGreaterEqual(threading.stack_size(), 8 * 1024 * 1024)
+
+
+class MigrationsTest(SimpleTestCase):
+    def test_no_model_changes_without_a_migration(self):
+        # The image build runs the same check and refuses to deploy on a missing migration.
+        from django.core.management import call_command
+
+        with patch(
+            "django.db.migrations.loader.MigrationLoader.check_consistent_history"
+        ):
+            call_command("makemigrations", "--check", "--dry-run", verbosity=0)
