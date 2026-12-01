@@ -51,6 +51,8 @@ kind: CronJob
 metadata: { name: developer-refresh }
 spec:
   schedule: "30 5 * * *"
+  # Keep the template for manual jobs; never schedule automatic refreshes.
+  suspend: true
   jobTemplate:
     spec:
       template:

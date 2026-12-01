@@ -171,9 +171,10 @@ digest in `k8s/kustomization.yaml`. Media live in the Garage bucket
 
 `k8s-dev/` is the separate, publicly accessible development deployment from
 `preview`, with `DEBUG=False` and noindex headers.
-It uses the shared developer Postgres, refreshed and sanitized nightly from
-production backups; edits and personal database copies are disposable. Setup
-and activation: [CT development site](https://docs.rrchnm.org/guides/connectingthreads-development/).
+It uses the shared developer Postgres, refreshed and sanitized from production
+backups only on request (`make developer-refresh APP=connectingthreads` from infra).
+Scheduled refreshes are suspended; manual refreshes discard dev edits and personal
+copies. There is no dev database backup. Setup and activation: [CT development site](https://docs.rrchnm.org/guides/connectingthreads-development/).
 
 ## Contributing
 
