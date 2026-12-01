@@ -108,7 +108,7 @@ def test_stage_creates_a_staged_object(china):
         "Victoria and Albert Museum",
         "O495310",
     )
-    assert item.date_display == "18th century"
+    assert item.date_display is None  # written by hand, not derived
     assert item.objectdetail.object_type == "Brush Pot"
     assert sorted(item.media_set.values_list("media_type", flat=True)) == [
         "iiif_manifest",

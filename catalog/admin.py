@@ -7,7 +7,12 @@ from django.utils import timezone
 from reversion.admin import VersionAdmin
 from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from unfold.decorators import display
-from unfold.widgets import UnfoldAdminTextareaWidget, UnfoldAdminTextInputWidget
+from unfold.widgets import (
+    UnfoldAdminSelectWidget,
+    UnfoldAdminTextareaWidget,
+    UnfoldAdminTextInputWidget,
+    UnfoldAdminURLInputWidget,
+)
 
 from catalog import models as m
 from catalog.linking import DEFAULT_RIGHTS, LinkError, inspect_link
@@ -21,6 +26,7 @@ class AddFromLinkForm(forms.Form):
         label="Link",
         max_length=2000,
         assume_scheme="https",
+        widget=UnfoldAdminURLInputWidget,
         help_text="A IIIF manifest is best. An image link, a IIIF image service (info.json) "
         "or the object's web page also work.",
     )
@@ -28,6 +34,7 @@ class AddFromLinkForm(forms.Form):
         label="Record type",
         choices=m.Item._meta.get_field("item_type").choices,
         initial="object",
+        widget=UnfoldAdminSelectWidget,
         help_text="Object for a physical thing; visual work for a painting, print or "
         "photograph; document for a text.",
     )
@@ -177,7 +184,6 @@ class RecordAdmin(Admin):
                    "is_context_record", "evidence_level", "legacy_system"]  # fmt: skip
     search_fields = ["item_id", "title", "summary", "legacy_id", "source_identifier"]
     autocomplete_fields = ["merged_into", "source"]
-    readonly_fields = ["date_display"]
     fieldsets = [
         (None, {"fields": ["item_id", "item_type", "record_status", "is_public", "title",
                            "title_status", "summary", "content_warning", "is_context_record"]}),

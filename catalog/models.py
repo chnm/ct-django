@@ -34,32 +34,6 @@ class NextId:
         super().save(*args, **kwargs)
 
 
-def format_date(start, end, precision, certainty):
-    """The date_display wording the build package used, from the year fields."""
-    if start is None or precision is None:
-        return None
-    end = start if end is None else end
-    if precision == "year":
-        text = str(end)
-    elif precision == "circa":
-        text = f"ca. {end}"
-    elif precision == "decade":
-        text = f"{start}s"
-    elif precision == "century":
-        c = start // 100 + 1
-        suffix = (
-            "th"
-            if 10 <= c % 100 <= 20
-            else {1: "st", 2: "nd", 3: "rd"}.get(c % 10, "th")
-        )
-        text = f"{c}{suffix} century"
-    elif precision == "range":
-        text = f"{start}-{end}"
-    else:  # circa_range
-        text = f"ca. {start}-{end}"
-    return f"{text} (inferred)" if certainty == "inferred" else text
-
-
 class Place(NextId, models.Model):
     ID_PREFIX, ID_WIDTH = "PL-", 3
 
@@ -464,7 +438,7 @@ class Item(NextId, models.Model):
     date_display = models.TextField(
         null=True,
         blank=True,
-        help_text="Display date, generated from date_start, date_end and date_precision by one rule (see Format_Standards): 1792; ca. 1855; 1790s; 1791-1802; ca. 1855-1879; 18th century; ' (inferred)' added when date_certainty is inferred. The source's own wording is in date_as_recorded.",
+        help_text="The date as the public site shows it, in whatever wording you choose (e.g. ca. 1855, early 19th century, before 1792). Written by hand, never generated: the year fields below drive sorting, filtering and the timeline. The source's own wording is in date_as_recorded.",
     )
     date_start = models.IntegerField(
         null=True,
@@ -640,16 +614,6 @@ class Item(NextId, models.Model):
 
     def __str__(self):
         return str(self.title or self.pk)
-
-    def save(self, *args, **kwargs):
-        # Always regenerated so it can't go stale; kept as-is only when there are no year fields to build it from.
-        self.date_display = (
-            format_date(
-                self.date_start, self.date_end, self.date_precision, self.date_certainty
-            )
-            or self.date_display
-        )
-        super().save(*args, **kwargs)
 
 
 class CrawledItem(Item):

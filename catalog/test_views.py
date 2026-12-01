@@ -21,12 +21,13 @@ class DatabaseTagsTest(TestCase):
         return Template("{% load database_tags %}" + tpl).render(Context(ctx))
 
     def test_date_display_exact_approximate_empty(self):
-        exact = make_item(date_start=1748, date_end=1748)
+        exact = make_item(date_start=1748, date_end=1748, date_display="1748")
         self.assertEqual(
             self.render("{{ i|date_display }}", i=exact),
             '<span class="font-mono">1748</span>',
         )
-        approx = make_item(date_start=1855, date_end=1879, date_precision="circa_range")
+        approx = make_item(date_start=1855, date_end=1879, date_precision="circa_range",
+                           date_display="ca. 1855-1879")
         html = self.render("{{ i|date_display }}", i=approx)
         self.assertIn("border-dotted", html)
         self.assertIn("ca. 1855-1879", html)
