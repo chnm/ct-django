@@ -6,14 +6,14 @@
 {% block content %}
   <header class="mb-8 grid items-end gap-6 lg:grid-cols-2">
     <div>
-      <div class="lbl mb-3">{{ timeline.total }} records</div>
+      <div class="lbl mb-3">{{ table.paginator.count }} records</div>
       <h1 class="font-display text-[40px] font-semibold leading-none tracking-[-0.02em] text-ink">Textiles Database</h1>
     </div>
     <p class="max-w-[560px] font-serif text-[17px] leading-[1.55] text-sub lg:justify-self-end">Object and archival records of Madras textiles. Date ranges and location precision are shown for every row, so you can see what we know&mdash;and what we don&rsquo;t.</p>
   </header>
 
   <div id="swimlane" class="mb-6">
-    {% include "database/_swimlane.html" with timeline=timeline %}
+    {% include "database/_swimlane.html" with timeline=timeline brush=True %}
   </div>
 
   <div class="grid gap-6 lg:grid-cols-[280px_1fr]">
@@ -25,7 +25,7 @@
         </button>
       </div>
       <div id="filter-content" class="p-5">
-        <form method="get" hx-get="{% url 'database' %}" hx-target="div.table-container" hx-swap="outerHTML" hx-indicator=".progress" class="space-y-5">
+        <form method="get" hx-get="{% url 'database' %}" hx-push-url="true" hx-target="div.table-container" hx-swap="outerHTML" hx-indicator=".progress" class="space-y-5">
 
           <div>
             <div class="lbl mb-2">Year range</div>

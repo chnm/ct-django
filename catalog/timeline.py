@@ -1,7 +1,9 @@
-"""Swimlane timeline data for the database pages.
+"""Records-over-time chart data for the database pages.
 
-Pure Python: turns records into lane/bar geometry for the SVG partial in
-templates/database/_swimlane.html so the template holds no arithmetic.
+Pure Python: turns records into one labelled row per circulation phase, each a
+histogram of 5-year bars, for the SVG partial in templates/database/_swimlane.html
+so the template holds no arithmetic. Records whose dates span more than one bar
+are drawn as pale bands behind the bars instead, so they never cover the bars.
 
 A row is one record in one circulation phase: anything with id, start, end
 (integer years or None), approximate, date_display and circulation (a phase
@@ -16,7 +18,6 @@ from math import ceil, floor
 class Phase:
     code: str | None
     label: str
-    short: str
     hex: str
     text_class: str
     bg_class: str
@@ -24,21 +25,20 @@ class Phase:
 
 PHASES: dict[str, Phase] = {
     "pr": Phase(
-        "pr", "Production", "PROD", "#3a6b52", "text-madras-green", "bg-tag-green"
+        "pr", "Production", "#3a6b52", "text-madras-green", "bg-tag-green"
     ),
     "td": Phase(
         "td",
         "Trade & Distribution",
-        "TRAD",
         "#9a7328",
         "text-madras-gold",
         "bg-tag-gold",
     ),
     "co": Phase(
-        "co", "Consumption", "CONS", "#9c3a2e", "text-madras-red", "bg-tag-red"
+        "co", "Consumption", "#9c3a2e", "text-madras-red", "bg-tag-red"
     ),
 }
-UNASSIGNED = Phase(None, "Unassigned", "—", "#9a978c", "text-sub", "bg-paper-2")
+UNASSIGNED = Phase(None, "Unassigned", "#9a978c", "text-sub", "bg-paper-2")
 # circulation_stage term labels in the catalog -> phase codes
 PHASE_BY_LABEL = {p.label: code for code, p in PHASES.items()}
 
@@ -53,29 +53,42 @@ def is_approximate(item):
 
 
 @dataclass
-class Bar:
+class Bin:
+    start: int
+    end: int
+    count: int
+    x: float
+    w: float
+    y: float
+    h: float
+    highlighted: bool = False
+    dimmed: bool = False
+
+
+@dataclass
+class Span:
     record_id: str
     year_text: str
     start: int
     end: int
-    approximate: bool
-    x1: float
-    x2: float
-    xn: float
-    y: float
-    highlighted: bool
-    dimmed: bool
+    x: float
+    w: float
+    highlighted: bool = False
+    dimmed: bool = False
 
 
 @dataclass
 class Lane:
     code: str
-    short: str
+    label: str
     hex: str
-    y_top: float
-    y_bottom: float
+    count: int
     y_label: float
-    bars: list[Bar] = field(default_factory=list)
+    y_top: float
+    y_base: float
+    row_h: float
+    bins: list[Bin] = field(default_factory=list)
+    spans: list[Span] = field(default_factory=list)
 
 
 @dataclass
@@ -92,20 +105,23 @@ class Timeline:
     width: int
     height: int
     gutter: int
-    axis_y: int
+    plot_right: int
+    axis_y: float
     placed: int
     total: int
     undated: int
     unassigned: int
     band: tuple[float, float] | None
     band_width: float | None
+    selected: tuple[int, int] | None
+    selection: tuple[float, float] | None
 
 
-WIDTH, GUTTER, RIGHT_PAD = 1000, 64, 16
-COMPACT_WIDTH, COMPACT_GUTTER, COMPACT_RIGHT_PAD = 520, 44, 12
-TOP = 8
+WIDTH, GUTTER, RIGHT_PAD = 1000, 12, 12
+COMPACT_WIDTH, COMPACT_GUTTER, COMPACT_RIGHT_PAD = 400, 8, 8  # drawn about 1:1 in the record page sidebar
+TOP = 4
 AXIS_H = 26
-ROWS = 3
+BIN = 5
 DEFAULT_DOMAIN = (1700, 1900)
 MIN_SPAN = 50
 
@@ -114,7 +130,7 @@ def _domain(spans):
     if not spans:
         return DEFAULT_DOMAIN
     lo = floor(min(s for s, _ in spans) / 10) * 10
-    hi = ceil(max(e for _, e in spans) / 10) * 10
+    hi = floor(max(e for _, e in spans) / 10) * 10 + 10  # the last year's bar fits inside
     if hi - lo < MIN_SPAN:
         mid = (lo + hi) / 2
         lo, hi = int(mid - MIN_SPAN / 2), int(mid + MIN_SPAN / 2)
@@ -141,8 +157,9 @@ def _ticks(lo, hi, x):
     return [Tick(x(v), str(v)) for v in values]
 
 
-def build_timeline(records, highlight_id=None, compact=False):
-    lane_h = 28 if compact else 44
+def build_timeline(records, highlight_id=None, compact=False, selected=None):
+    """selected: the (lo, hi) year range the table is filtered to, drawn as the brush."""
+    label_h, row_h, gap, bar_gap = (13, 26, 6, 0.5) if compact else (16, 44, 10, 1)
     width, gutter, right_pad = (
         (COMPACT_WIDTH, COMPACT_GUTTER, COMPACT_RIGHT_PAD)
         if compact
@@ -158,58 +175,78 @@ def build_timeline(records, highlight_id=None, compact=False):
         if r.start is None:
             undated.add(r.id)
             continue
-        parsed.append((r, r.start, r.end if r.end is not None else r.start))
+        parsed.append((r, r.start, max(r.end if r.end is not None else r.start, r.start)))
 
     lo, hi = _domain([(s, e) for _, s, e in parsed])
-    plot_w = width - gutter - right_pad
+    plot_right = width - right_pad
 
     def x(year):
-        return round(gutter + (year - lo) / (hi - lo) * plot_w, 1)
+        year = min(max(year, lo), hi)
+        return round(gutter + (year - lo) / (hi - lo) * (plot_right - gutter), 1)
+
+    def outside(s, e):
+        return selected is not None and (e < selected[0] or s > selected[1])
+
+    # Records within one bar are counted; longer dates become bands.
+    counts = {}  # (phase, bin start) -> record ids
+    spans = {code: [] for code in PHASES}
+    for r, s, e in parsed:
+        if s // BIN == e // BIN:
+            counts.setdefault((r.circulation, s // BIN * BIN), set()).add(r.id)
+        else:
+            spans[r.circulation].append((r, s, e))
+    max_count = max((len(ids) for ids in counts.values()), default=1)
 
     lanes = []
-    band = None
-    band_width = None
-    for i, phase in enumerate(PHASES.values()):
-        y_top = TOP + i * lane_h
-        lane = Lane(
-            code=phase.code,
-            short=phase.short,
-            hex=phase.hex,
-            y_top=y_top,
-            y_bottom=y_top + lane_h,
-            y_label=y_top + lane_h / 2 + 4,
-        )
-        members = [(r, s, e) for r, s, e in parsed if r.circulation == phase.code]
-        row_gap = lane_h / (ROWS + 1)
-        for n, (r, s, e) in enumerate(members):
-            highlighted = highlight_id is not None and r.id == highlight_id
-            bar = Bar(
-                record_id=r.id,
-                year_text=r.date_display or "",
-                start=s,
-                end=e,
-                approximate=r.approximate,
-                x1=x(s),
-                x2=x(e),
-                xn=x(s),
-                y=round(y_top + row_gap * ((n % ROWS) + 1), 1),
-                highlighted=highlighted,
-                dimmed=highlight_id is not None and not highlighted,
+    band = band_width = None
+    y = TOP
+    for code, phase in PHASES.items():
+        members = {r.id for r, _, _ in parsed if r.circulation == code}
+        y_base = y + label_h + row_h
+        lane = Lane(code=code, label=phase.label, hex=phase.hex, count=len(members),
+                    y_label=y + label_h - 4, y_top=y + label_h, y_base=y_base, row_h=row_h)  # fmt: skip
+        for (c, start), ids in sorted(counts.items()):
+            if c != code:
+                continue
+            h = max(round(len(ids) / max_count * row_h, 1), 2)
+            highlighted = highlight_id in ids
+            lane.bins.append(
+                Bin(start=start, end=start + BIN - 1, count=len(ids),
+                    x=round(x(start) + bar_gap / 2, 1),
+                    w=round(max(x(start + BIN) - x(start) - bar_gap, 1), 1),
+                    y=round(y_base - h, 1), h=h, highlighted=highlighted,
+                    dimmed=(highlight_id is not None and not highlighted)
+                    or outside(start, start + BIN - 1))  # fmt: skip
             )
-            if highlighted:
-                band = (bar.x1, bar.x2)
-                band_width = max(round(bar.x2 - bar.x1, 1), 3)
-            lane.bars.append(bar)
+        for r, s, e in spans[code]:
+            highlighted = r.id == highlight_id
+            lane.spans.append(
+                Span(record_id=r.id, year_text=r.date_display or f"{s}–{e}", start=s,
+                     end=e, x=x(s), w=round(x(e + 1) - x(s), 1), highlighted=highlighted,
+                     dimmed=(highlight_id is not None and not highlighted) or outside(s, e))  # fmt: skip
+            )
         lanes.append(lane)
+        y = y_base + gap
 
-    axis_y = TOP + len(PHASES) * lane_h
+    for r, s, e in parsed:
+        if r.id == highlight_id:
+            band = (x(s), x(e + 1))
+            band_width = max(round(band[1] - band[0], 1), 3)
+            break
+
+    selection = None
+    if selected is not None:
+        selection = (x(selected[0]), round(x(selected[1] + 1) - x(selected[0]), 1))
+
+    axis_y = y - gap
     return Timeline(
         lanes=lanes,
         ticks=_ticks(lo, hi, x),
         domain=(lo, hi),
         width=width,
-        height=axis_y + AXIS_H,
+        height=round(axis_y + AXIS_H),
         gutter=gutter,
+        plot_right=plot_right,
         axis_y=axis_y,
         placed=len({r.id for r, _, _ in parsed}),
         total=len(all_ids),
@@ -217,4 +254,6 @@ def build_timeline(records, highlight_id=None, compact=False):
         unassigned=len(unassigned - {r.id for r, _, _ in parsed}),
         band=band,
         band_width=band_width,
+        selected=selected,
+        selection=selection,
     )

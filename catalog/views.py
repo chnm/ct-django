@@ -92,8 +92,14 @@ class DatabaseView(SingleTableMixin, FilterView):
             current_min, current_max = map(
                 int, self.request.GET.get("year_range", "").split("-")
             )
+            selected = (current_min, current_max)
         except ValueError:
             current_min, current_max = min_year, max_year
+            selected = None
+        # The chart shows every year the other filters allow, so the brush has context.
+        others = self.request.GET.copy()
+        others.pop("year_range", None)
+        chart_items = ItemFilter(others, queryset=self.get_queryset()).qs
         context.update(
             circulation_types=[(code, p.label) for code, p in PHASES.items()],
             regions=REGIONS,
@@ -120,7 +126,7 @@ class DatabaseView(SingleTableMixin, FilterView):
             max_year=max_year,
             current_min_year=current_min,
             current_max_year=current_max,
-            timeline=build_timeline(timeline_rows(self.object_list)),
+            timeline=build_timeline(timeline_rows(chart_items), selected=selected),
         )
         return context
 
