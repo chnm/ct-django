@@ -72,7 +72,7 @@
       <ul class="space-y-1.5 border-t border-rule pt-4 font-display text-[13.5px] text-sub" aria-label="Map key">
         <li data-view-only="network"><span class="mr-2 inline-block h-3 w-3 rounded-full border-2 border-dashed border-ink align-middle"></span>Region or doubtful identification</li>
         <li data-view-only="network"><span class="mr-2 inline-block h-3 w-5 border border-[#9a978c] bg-ink/[0.06] align-middle"></span>Region outline (modern boundary as a stand-in)</li>
-        <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-[3px] border-madras-gold/40 align-middle"></span>Route: dots travel from origin to destination; the wider the line, the more records. Long voyages follow modern sea lanes, with the Suez and Panama canals only after they opened</li>
+        <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-[3px] border-madras-gold/40 align-middle"></span>Route: dots travel from origin to destination; the wider the line, the more records. Long voyages follow modern sea lanes, with the Suez and Panama canals only after they opened. Before 1850, Atlantic crossings to the Caribbean and South America follow the sailing routes: out by the Canaries and the trade winds, home by the Azores</li>
         <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-2 border-dashed border-madras-gold align-middle"></span>Likely route</li>
         <li data-view-only="network">Hover or click a place to pick out its records&rsquo; network.</li>
         <li data-view-only="timelapse" hidden><span class="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-madras-gold align-middle"></span>A record&rsquo;s goods moving along its route, from place to place in order where the order is known</li>
@@ -487,7 +487,7 @@
             `${top.length > 3 ? `<li class="text-faint">and ${plural(top.length - 3, "other route")}</li>` : ""}</ul>` +
             `<p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`,
             () => `<h2 class="font-display text-[22px] font-semibold leading-tight">${plural(n, "record")} along this stretch</h2>` +
-              (legs.some((l) => l.path) ? `<p class="mt-1 font-serif text-[14px] text-sub">Sea routes follow modern shipping lanes.</p>` : "") +
+              (legs.some((l) => l.path) ? `<p class="mt-1 font-serif text-[14px] text-sub">Sea routes follow modern shipping lanes; Atlantic crossings before 1850 follow the sailing routes.</p>` : "") +
               groups(top));
           line.eachLayer((l) => routeEls.push({el: l.getElement(), flowItems}));
         }
