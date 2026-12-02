@@ -20,6 +20,7 @@ from catalog.models import (
     Movement,
     Relationship,
 )
+from catalog.regions import broad_regions, region_of_place
 from catalog.sea_routes import sea_path
 from catalog.tables import ItemTable
 from catalog.templatetags.database_tags import phase_codes, terms
@@ -236,6 +237,10 @@ def _map_place(p, places):
             "country_modern": p.country_modern, "coord_status": p.coord_status,
             "map_level": p.map_level,
         }  # fmt: skip
+        if region := region_of_place().get(
+            p.pk
+        ):  # drawn as the region's label and haze, not a point
+            places[p.pk]["region"] = region
         # Draft rows only hold rough bounding boxes, so those areas stay a label point.
         if (
             g
@@ -289,10 +294,16 @@ def map_data(request):
     for m in legs.order_by("item_id", "leg"):
         start, end = _map_place(m.from_place, places), _map_place(m.to_place, places)
         if start is not None and end is not None:
-            ends = [(places[i]["lat"], places[i]["lng"]) for i in (start, end)]
+            # A broad region's end is its sea gateway: the route fades there rather than reaching a made-up point.
+            fades = [places[i].get("region") for i in (start, end)]
+            ends = [tuple(broad_regions()[r]["gateway"]) if r else (places[i]["lat"], places[i]["lng"])
+                    for i, r in zip((start, end), fades)]  # fmt: skip
+            path = sea_path(*ends, m.item.date_start)
+            if path is None and any(fades):
+                path = [list(e) for e in ends]
             routes.append({**when(m.item), "from": start, "to": end, "leg": m.leg,
-                           "order_status": m.order_status, "certainty": m.certainty,
-                           "path": sea_path(*ends, m.item.date_start)})  # fmt: skip
+                           "order_status": m.order_status, "certainty": m.certainty, "path": path,
+                           "fade_start": bool(fades[0]), "fade_end": bool(fades[1])})  # fmt: skip
 
     collections = []
     for c in (
@@ -305,8 +316,10 @@ def map_data(request):
             collections.append({"name": c.name, "place": place_id, "activity": c.activity,
                                 "items": [when(i) for i in members]})  # fmt: skip
 
+    used = {p["region"] for p in places.values() if "region" in p}
+    regions = {k: r for k, r in broad_regions().items() if k in used}
     return JsonResponse({"places": places, "events": events, "routes": routes,
-                         "collections": collections})  # fmt: skip
+                         "collections": collections, "regions": regions})  # fmt: skip
 
 
 def map_page(request):

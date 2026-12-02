@@ -10,6 +10,15 @@
     #map .leaflet-overlay-pane path, #map .leaflet-marker-icon { transition: opacity 0.15s; }
     #map.net .leaflet-overlay-pane path:not(.in-net) { opacity: 0.1; }
     #map.net .leaflet-marker-icon { opacity: 0.25; }
+    #map.net .leaflet-marker-icon.in-net { opacity: 1; }
+    /* Broad regions: an atlas-style label, and a blurred haze over the region shown when it is in focus. */
+    .region-haze { opacity: 0; filter: blur(9px); transition: opacity 0.25s; pointer-events: none; }
+    .region-haze.on { opacity: 0.8; }
+    .region-label { white-space: nowrap; transform: translate(-50%, -50%); cursor: pointer; text-align: center; font-style: italic;
+      font-weight: 600; font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase; color: #4c4842;
+      text-shadow: 0 0 3px #fbfaf7, 0 0 3px #fbfaf7, 0 0 6px #fbfaf7; }
+    .region-label small { display: block; font-size: 11px; font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; color: #8a867c; }
+    .region-label:hover, .region-label.on { color: #9c3a2e; }
     #map-wrap.drawer-open #map-info { right: calc(24rem + 0.75rem); }
     [data-view-only][hidden] { display: none; }
     @media (max-width: 639px) { #map-wrap.drawer-open #map-info { display: none; } }
@@ -24,7 +33,7 @@
     <aside class="space-y-5 border-b border-rule bg-paper p-5 lg:w-[320px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
       <header>
         <h1 class="font-display text-[32px] font-semibold leading-none tracking-[-0.02em] text-ink">Maps</h1>
-        <p class="mt-3 font-serif text-[15px] leading-[1.5] text-sub">Where published records place Madras textiles: where they were made, traded and worn, and the routes between. Positions are approximate. Where a modern boundary is a fair stand-in, a region is outlined with it; other regions are shown at a single point.</p>
+        <p class="mt-3 font-serif text-[15px] leading-[1.5] text-sub">Where published records place Madras textiles: where they were made, traded and worn, and the routes between. Positions are approximate. Where a modern boundary is a fair stand-in, a country or region is outlined with it. Broad regions, like &ldquo;India&rdquo; or &ldquo;the Americas&rdquo;, are named rather than pinned.</p>
       </header>
 
       <div class="flex rounded-md border border-rule bg-white p-0.5 font-display text-[14px]" role="tablist" aria-label="Map view">
@@ -70,8 +79,11 @@
       </form>
 
       <ul class="space-y-1.5 border-t border-rule pt-4 font-display text-[13.5px] text-sub" aria-label="Map key">
-        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-3 rounded-full border-2 border-dashed border-ink align-middle"></span>Region or doubtful identification</li>
-        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-5 border border-[#9a978c] bg-ink/[0.06] align-middle"></span>Region outline (modern boundary as a stand-in)</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-3 rounded-full bg-madras-gold align-middle"></span>Known place: a city, port or town</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-3 rounded-full border-2 border-dashed border-ink align-middle"></span>Country or region, or a doubtful identification</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-5 border border-[#9a978c] bg-ink/[0.06] align-middle"></span>Country or region outline (modern boundary as a stand-in)</li>
+        <li data-view-only="network"><span class="mr-2 inline-block font-serif text-[10px] font-semibold uppercase italic tracking-[.2em] text-ink align-middle">Asia</span>Broad region: somewhere within it. Hover the name to see its extent</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-[3px] w-6 bg-gradient-to-r from-madras-gold/70 to-transparent align-middle"></span>Route fading out: it goes to or from a broad region, so the exact place is unknown</li>
         <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-[3px] border-madras-gold/40 align-middle"></span>Route: dots travel from origin to destination; the wider the line, the more records. Long voyages follow modern sea lanes, with the Suez and Panama canals only after they opened. Before 1850, Atlantic crossings to the Caribbean and South America follow the sailing routes: out by the Canaries and the trade winds, home by the Azores</li>
         <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-2 border-dashed border-madras-gold align-middle"></span>Likely route</li>
         <li data-view-only="network">Hover or click a place to pick out its records&rsquo; network.</li>
@@ -149,6 +161,19 @@
         attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ",
       }).addTo(map);
       const layers = L.layerGroup().addTo(map);
+      // Broad regions: each haze in its own pane (blurred by CSS), shown while the region is in focus.
+      const hazePanes = {};
+      for (const [key, r] of Object.entries(data.regions)) {
+        map.createPane(`haze-${key}`).classList.add("region-haze");
+        map.getPane(`haze-${key}`).style.zIndex = 350;
+        L.polygon(r.haze.map((ring) => [ring]), {pane: `haze-${key}`, stroke: false, fillColor: "#9a7328", fillOpacity: 0.7, interactive: false}).addTo(map);
+        hazePanes[key] = map.getPane(`haze-${key}`);
+      }
+      let pinnedRegion = null;
+      const showHaze = (key) => {
+        for (const [k, pane] of Object.entries(hazePanes)) pane.classList.toggle("on", k === key);
+        document.querySelectorAll(".region-label").forEach((el) => el.classList.toggle("on", el.dataset.region === key));
+      };
       const mapEl = document.getElementById("map");
       const pos = (id) => [data.places[id].lat, data.places[id].lng];
       const doubtfulPlace = (id) => data.places[id].coord_status === "uncertain";
@@ -169,8 +194,9 @@
       const drawer = document.getElementById("map-drawer");
       const closeBtn = document.getElementById("drawer-close");
       const showInfo = (html) => { info.innerHTML = html || ""; info.classList.toggle("hidden", !html); };
-      const openDrawer = (html, items) => {
+      const openDrawer = (html, items, region = null) => {
         document.getElementById("drawer-body").innerHTML = html;
+        showHaze(pinnedRegion = region);
         drawer.classList.remove("translate-x-full");
         drawer.setAttribute("aria-hidden", "false");
         wrap.classList.add("drawer-open");
@@ -183,6 +209,7 @@
         drawer.setAttribute("aria-hidden", "true");
         wrap.classList.remove("drawer-open");
         highlight(pinned = null);
+        showHaze(pinnedRegion = null);
       };
       closeBtn.addEventListener("click", closeDrawer);
       drawer.addEventListener("click", (e) => {
@@ -193,10 +220,10 @@
       });
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
       // Hover previews a network and its summary; a click pins it in the drawer.
-      const interact = (layer, items, summary, details) => layer
-        .on("mouseover", () => { highlight(items); showInfo(summary); })
-        .on("mouseout", () => { highlight(pinned); showInfo(null); })
-        .on("click", () => openDrawer(details(), items));
+      const interact = (layer, items, summary, details, region = null) => layer
+        .on("mouseover", () => { highlight(items); showInfo(summary); showHaze(region ?? pinnedRegion); })
+        .on("mouseout", () => { highlight(pinned); showInfo(null); showHaze(pinnedRegion); })
+        .on("click", () => openDrawer(details(), items, region));
 
       // Network highlight state; rebuilt on every draw. highlight() takes the set of records to light up.
       let placeItems, itemPlaces, placeEls, routeEls, detailsFor, pinned = null;
@@ -255,10 +282,13 @@
           layer.clearLayers();
           dots = new Map();
           glows = {};
-          for (const id of new Set(pulses.map((p) => p.place))) {
-            const p = data.places[id];
-            const marker = L.circleMarker([p.lat, p.lng], {radius: 3, weight: 1, color: OTHER, fillColor: OTHER, fillOpacity: 0, opacity: 0}).addTo(layer);
-            const here = pulses.filter((q) => q.place === id);
+          // A broad region's places glow together, as the region's haze rather than a dot.
+          const glowKey = (id) => (data.places[id].region ? `region:${data.places[id].region}` : id);
+          for (const id of new Set(pulses.map((q) => glowKey(q.place)))) {
+            const region = id.startsWith("region:") ? id.slice(7) : null;
+            const p = region ? {name: data.regions[region].label, lat: data.regions[region].at[0], lng: data.regions[region].at[1]} : data.places[id];
+            const marker = L.circleMarker([p.lat, p.lng], {radius: region ? 14 : 3, weight: 1, color: OTHER, fillColor: OTHER, fillOpacity: 0, opacity: 0}).addTo(layer);
+            const here = pulses.filter((q) => glowKey(q.place) === id);
             marker.on("mouseover", () => {
               const sofar = new Set(here.filter((q) => q.start <= t).map((q) => q.e.item)).size;
               showInfo(`<strong>${esc(p.name)}</strong><p class="mt-1 text-sub">${plural(sofar, "record")} here by ${Math.floor(t)}</p><p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`);
@@ -266,7 +296,7 @@
               pause();
               if (detailsFor[id]) openDrawer(detailsFor[id](), null);
             });
-            glows[id] = {marker, here};
+            glows[id] = {marker, here, region};
           }
           renderChart();
           if (active) frame();
@@ -301,7 +331,7 @@
             }
             dot.setLatLng(pointAlong(leg, f));
           });
-          for (const {marker, here} of Object.values(glows)) {
+          for (const {marker, here, region} of Object.values(glows)) {
             let glow = 0, color = OTHER, strongest = 0, seen = false;
             for (const q of here) {
               const age = t - q.start;
@@ -312,6 +342,10 @@
                 glow += g;
                 if (g > strongest) { strongest = g; color = COLORS[q.e.activity] || OTHER; }
               }
+            }
+            if (region) {  // the haze brightens with the region's records, then settles to a faint trace
+              hazePanes[region].style.opacity = seen ? String(glow ? 0.2 + 0.5 * Math.min(glow, 1) : 0.12) : "0";
+              continue;
             }
             marker.setStyle(seen ? {
               radius: 3 + 7 * Math.sqrt(Math.min(glow, 3)), color: glow ? color : OTHER, fillColor: glow ? color : OTHER,
@@ -394,7 +428,10 @@
           mapEl.style.bottom = on ? `${chrono.offsetHeight}px` : "0";
           map.invalidateSize();
           if (on) { map.removeLayer(layers); layer.addTo(map); renderChart(); frame(); }
-          else { pause(); map.removeLayer(layer); layers.addTo(map); }
+          else {
+            pause(); map.removeLayer(layer); layers.addTo(map);
+            for (const pane of Object.values(hazePanes)) pane.style.opacity = "";  // back to hover-only hazes
+          }
         };
         return {build, show};
       })();
@@ -466,17 +503,43 @@
           }
           bounds.push(...path);
         }
+        // A stretch ending (or starting) at a broad region's gateway fades out over its last FADE_LEN degrees.
+        const FADE_LEN = 14, STEPS = 6;
+        const fadeSplit = (coords, fadeStart, fadeEnd) => {
+          if (!fadeStart && !fadeEnd) return [[coords, 1]];
+          const cum = [0];
+          for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]));
+          const total = cum.at(-1), len = Math.min(FADE_LEN, total * (fadeStart && fadeEnd ? 0.5 : 0.8));
+          const at = (d) => {
+            let i = 1;
+            while (i < cum.length - 1 && cum[i] < d) i++;
+            const k = cum[i] - cum[i - 1] ? (d - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
+            return [coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * k, coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * k];
+          };
+          const part = (d0, d1) => [at(d0), ...coords.filter((_, i) => cum[i] > d0 && cum[i] < d1), at(d1)];
+          const a = fadeStart ? len : 0, b = fadeEnd ? total - len : total, out = [];
+          if (b > a) out.push([part(a, b), 1]);
+          for (let s = 0; s < STEPS; s++) {
+            const f = 1 - (s + 1) / (STEPS + 1);
+            if (fadeEnd) out.push([part(b + (len * s) / STEPS, b + (len * (s + 1)) / STEPS), f]);
+            if (fadeStart) out.push([part(a - (len * (s + 1)) / STEPS, a - (len * s) / STEPS), f]);
+          }
+          return out;
+        };
+        const gateway = (id) => String(data.regions[data.places[id].region]?.gateway);
         for (const {legs, coords} of stretches.values()) {
+          const fadeEnd = legs.every((l) => l.fade_end && String(coords.at(-1)) === gateway(l.to));
+          const fadeStart = legs.every((l) => l.fade_start && String(coords[0]) === gateway(l.from));
           const records = [...new Map(legs.map((l) => [l.item, l])).values()];
           const n = records.length;
           const weight = Math.min(2 + 1.5 * Math.sqrt(n), 12);
           const gap = n === 1 ? 20 : n < 5 ? 12.5 : 10;  // each divides the 100px the animation moves, so it loops smoothly
-          const line = L.featureGroup([
-            L.polyline(coords, {color: COLORS.circulation, weight, opacity: 0.3,
-              dashArray: legs.every((l) => l.certainty === "likely") ? "6 5" : null}),
-            L.polyline(coords, {color: COLORS.circulation, weight: Math.min(weight, 5), opacity: 0.9,
+          const likely = legs.every((l) => l.certainty === "likely");
+          const line = L.featureGroup(fadeSplit(coords, fadeStart, fadeEnd).flatMap(([pts, f]) => [
+            L.polyline(pts, {color: COLORS.circulation, weight, opacity: 0.3 * f, dashArray: likely ? "6 5" : null}),
+            L.polyline(pts, {color: COLORS.circulation, weight: Math.min(weight, 5), opacity: 0.9 * f,
               dashArray: `0 ${gap}`, lineCap: "round", className: "route-flow", interactive: false}),
-          ]).addTo(layers);
+          ])).addTo(layers);
           const byLeg = {};
           for (const l of legs) (byLeg[legName(l)] ||= []).push({...l, note: l.certainty === "likely" ? "Likely route" : ""});
           const top = Object.entries(byLeg).sort((a, b) => b[1].length - a[1].length);
@@ -496,6 +559,7 @@
         for (const e of events) (byPlace[e.place] ||= []).push(e);
         for (const [id, list] of Object.entries(byPlace)) {
           const p = data.places[id];
+          if (p.region) continue;  // drawn as its broad region's label below
           const counts = {};
           for (const e of list) counts[e.activity] = (counts[e.activity] || 0) + 1;
           const main = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
@@ -524,6 +588,34 @@
             `<p class="mt-1 text-sub">${plural(items.length, "record")}: ${byActivity.map(([label, rows]) => `${label.toLowerCase()} ${rows.length}`).join(", ")}</p>` +
             `<p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`, details);
           bounds.push([p.lat, p.lng]);
+        }
+
+        // Broad regions: one atlas-style label each, counting every record at any of its places.
+        for (const [key, r] of Object.entries(data.regions)) {
+          const ids = Object.keys(placeItems).filter((id) => data.places[id].region === key);
+          if (!ids.length) continue;
+          const items = new Set(ids.flatMap((id) => [...placeItems[id]]));
+          const marker = L.marker(r.at, {title: r.label, icon: L.divIcon({className: "", iconSize: null,
+            html: `<div class="region-label font-serif" data-region="${key}">${esc(r.label)}<small class="font-display">${plural(items.size, "record")}</small></div>`})}).addTo(layers);
+          for (const id of ids) (placeEls[id] ||= []).push(marker.getElement());
+          const here = events.filter((e) => ids.includes(String(e.place)));
+          const byActivity = Object.entries(ACTIVITY).map(([a, label]) =>
+            [label, [...new Map(here.filter((e) => e.activity === a).map((e) => [e.item, e])).values()]]).filter(([, rows]) => rows.length);
+          const onRoutes = routes.filter((l) => ids.includes(String(l.from)) || ids.includes(String(l.to)))
+            .map((l) => ({...l, note: legName(l)}));
+          if (onRoutes.length) byActivity.push(["Routes", onRoutes]);
+          const names = ids.map((id) => esc(data.places[id].name)).join(", ");
+          const details = () => `<h2 class="font-display text-[22px] font-semibold leading-tight">${esc(r.label)}</h2>` +
+            `<p class="mt-1 font-display text-[13.5px] text-faint">Broad region, recorded as: ${names}</p>` +
+            `<p class="mt-2 font-serif text-[14px] italic text-sub">The records place these somewhere within the region, not at a known spot. The shading is modern countries, blurred, as a rough guide; routes fade where they reach it.</p>` +
+            (ids.length === 1 ? `<button type="button" data-only-place="${esc(ids[0])}" class="mt-3 font-display text-[13.5px] underline hover:text-madras-red">Show only records connected to ${esc(r.label)}</button>` : "") +
+            groups(byActivity);
+          detailsFor[`region:${key}`] = details;
+          interact(marker, items,
+            `<strong>${esc(r.label)}</strong> <span class="text-faint">broad region</span>` +
+            `<p class="mt-1 text-sub">${plural(items.size, "record")}, recorded as ${names}</p>` +
+            `<p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`, details, key);
+          bounds.push(r.at);
         }
 
         // Collections are one marker for many records; shown only when nothing is filtered.
