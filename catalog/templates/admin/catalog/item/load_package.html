@@ -4,57 +4,68 @@
 {% block breadcrumbs %}{% endblock %}
 
 {% block content %}
-<div class="max-w-3xl">
-  <h1 class="mb-2 text-xl font-semibold text-font-important-light dark:text-font-important-dark">Load the catalog from a database package</h1>
-  <p class="mb-4 text-sm">
-    Fills an empty catalog from the CSV files of a database build package (one file per table:
-    item.csv, place.csv, agent.csv and so on). It loads everything or nothing: if any file has a
-    problem, nothing is saved and the error is shown below.
-  </p>
-
-  {% if catalog_has_rows and not output %}
-    <p class="mb-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950">
-      The catalog already has records, so a load will be refused: it never loads over existing
-      records. This page is for a new or freshly reset database.
+  <div class="max-w-3xl">
+    <h1 class="mb-2 text-xl font-semibold text-font-important-light dark:text-font-important-dark">Load the catalog from a database package</h1>
+    <p class="mb-4 text-sm">
+      Fills an empty catalog from the CSV files of a database build package (one file per table:
+      item.csv, place.csv, agent.csv and so on). It loads everything or nothing: if any file has a
+      problem, nothing is saved and the error is shown below.
     </p>
-  {% endif %}
 
-  <form method="post" enctype="multipart/form-data" class="mb-8 rounded-md border border-base-200 p-6 dark:border-base-800">
-    {% csrf_token %}
-    {% for field in form %}
-      <div class="mb-5">
-        <label for="{{ field.id_for_label }}" class="mb-2 block text-sm font-semibold">{{ field.label }}</label>
-        {{ field }}
-        {% for error in field.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
-        <p class="mt-2 text-xs text-base-500">{{ field.help_text }}</p>
-      </div>
-    {% endfor %}
-    <button type="submit" class="rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">Load the package</button>
-    <a href="{% url 'admin:catalog_item_changelist' %}" class="ml-3 text-sm">Cancel</a>
-  </form>
+    {% if catalog_has_rows and not output %}
+      <p class="mb-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950">
+        The catalog already has records, so a load will be refused: it never loads over existing
+        records. This page is for a new or freshly reset database.
+      </p>
+    {% endif %}
 
-  {% if output %}
-    <h2 class="mb-3 text-base font-semibold">Result</h2>
+    <form method="post" enctype="multipart/form-data" class="mb-8 rounded-md border border-base-200 p-6 dark:border-base-800">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="mb-5">
+          <label for="{{ field.id_for_label }}" class="mb-2 block text-sm font-semibold">{{ field.label }}</label>
+          {{ field }}
+          {% for error in field.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          <p class="mt-2 text-xs text-base-500">{{ field.help_text }}</p>
+        </div>
+      {% endfor %}
+      <button type="submit" class="rounded-md bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700">Load the package</button>
+      <a href="{% url 'admin:catalog_item_changelist' %}" class="ml-3 text-sm">Cancel</a>
+    </form>
+
+    {% if output %}
+      <h2 class="mb-3 text-base font-semibold">Result</h2>
     <pre class="mb-6 overflow-x-auto rounded-md bg-base-50 p-4 text-xs dark:bg-base-900">{{ output }}</pre>
-  {% endif %}
+    {% endif %}
 
-  <h2 class="mb-3 text-base font-semibold">Images from the old textile records</h2>
-  <p class="mb-3 text-sm">
-    Images uploaded to records on the old site are linked to the matching catalog records when
-    a package loads. If more were uploaded to the old records since, link them here. It is safe
-    to run again: images already linked are skipped. Each image keeps its public or private
-    setting, caption and alt text.
-  </p>
-  <form method="post" class="mb-8">
-    {% csrf_token %}
-    <button type="submit" name="link_images" value="1" class="rounded-md border border-base-200 px-4 py-2 text-sm font-medium dark:border-base-700">Link images from the old records</button>
-  </form>
+    <h2 class="mb-3 text-base font-semibold">Images from the old textile records</h2>
+    <p class="mb-3 text-sm">
+      Images uploaded to records on the old site are linked to the matching catalog records when
+      a package loads. If more were uploaded to the old records since, link them here. It is safe
+      to run again: images already linked are skipped. Each image keeps its public or private
+      setting, caption and alt text.
+    </p>
+    <form method="post" class="mb-8">
+      {% csrf_token %}
+      <button type="submit" name="link_images" value="1" class="rounded-md border border-base-200 px-4 py-2 text-sm font-medium dark:border-base-700">Link images from the old records</button>
+    </form>
 
-  <h2 class="mb-3 text-base font-semibold">Making the zip</h2>
-  <p class="mb-6 text-sm">
-    Zip the package's <code>csv</code> folder (on a Mac: right-click it, then Compress). The
-    files must sit together in one folder; anything that isn't a CSV is ignored. The textile
-    glossary is loaded too, from the copy kept with the site.
-  </p>
-</div>
+    <h2 class="mb-3 text-base font-semibold">Region boundaries</h2>
+    <p class="mb-3 text-sm">
+      Countries and regions with a fair modern stand-in are drawn on the public map with a Natural
+      Earth boundary instead of the package's draft box. This happens when a package loads; use
+      this to apply them to the catalog already loaded. Safe to run again.
+    </p>
+    <form method="post" class="mb-8">
+      {% csrf_token %}
+      <button type="submit" name="apply_boundaries" value="1" class="rounded-md border border-base-200 px-4 py-2 text-sm font-medium dark:border-base-700">Apply region boundaries</button>
+    </form>
+
+    <h2 class="mb-3 text-base font-semibold">Making the zip</h2>
+    <p class="mb-6 text-sm">
+      Zip the package's <code>csv</code> folder (on a Mac: right-click it, then Compress). The
+      files must sit together in one folder; anything that isn't a CSV is ignored. The textile
+      glossary is loaded too, from the copy kept with the site.
+    </p>
+  </div>
 {% endblock %}
