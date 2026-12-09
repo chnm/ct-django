@@ -56,3 +56,32 @@ spec:
         - { matchName: obj.rrchnm.internal }
       toPorts:
         - ports: [{ port: "3900", protocol: TCP }]
+---
+# Outbound web access to public addresses: the museum crawler, Nominatim
+# geocoding on Place save, and "Add from link", which reads any site an editor
+# pastes. Private and internal networks stay blocked here as well as in
+# catalog/linking.py. Policies add up, so Garage (media-garage) and DNS still
+# come from the k8s-django components.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: external-services
+  annotations: { argocd.argoproj.io/sync-wave: "-2" }
+spec:
+  endpointSelector:
+    matchLabels:
+      k8s:app: app
+  egress:
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 100.64.0.0/10
+            - 127.0.0.0/8
+            - 169.254.0.0/16
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }
+            - { port: "80", protocol: TCP }
