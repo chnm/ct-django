@@ -37,6 +37,9 @@ configMapGenerator:
 # Strategic merge prepends new init containers. Assert the shape before moving
 # preparation after restore, load and common sanitization.
 # Protect both Django and media responses from indexing.
+# Attach the app route to the public Gateway by port, so it joins the
+# connectingthreads.co.uk listener and its own certificate; drop those two ops
+# when the k8s-django pin reaches 6fe64cd or later, which does the same.
 patches:
 - path: workloads.yaml
 - path: developer-refresh.yaml
@@ -63,6 +66,11 @@ patches:
       - type: ResponseHeaderModifier
         responseHeaderModifier:
           set: [{ name: X-Robots-Tag, value: "noindex, nofollow, noarchive" }]
+    - op: remove
+      path: /spec/parentRefs/0/sectionName
+    - op: add
+      path: /spec/parentRefs/0/port
+      value: 443
   target:
     kind: HTTPRoute
     name: app
