@@ -72,14 +72,31 @@ class DatabaseListViewTest(TestCase):
         self.assertEqual((t.placed, t.total, t.unassigned, t.undated), (2, 4, 1, 1))
         html = response.content.decode()
         self.assertIn('id="swimlane"', html)
-        self.assertIn("2 of 4 records placed by circulation", html)
+        self.assertIn("2 of 4 records shown", html)
+        self.assertIn("1 with no circulation stage", html)
+        self.assertIn("data-brush", html)
+        self.assertIn("Production &middot; 1", html)
+        self.assertNotIn("PROD", html)
+        self.assertNotIn("Records over time", html)
+
+    def test_chart_ignores_the_year_filter_and_draws_it_as_the_brush(self):
+        response = self.client.get("/database/?year_range=1700-1790")
+        self.assertEqual(
+            {i.pk for i in response.context["table"].data}, {self.a.pk}
+        )
+        t = response.context["timeline"]
+        self.assertEqual((t.placed, t.selected), (2, (1700, 1790)))
+        html = response.content.decode()
+        self.assertIn("Clear years", html)
+        self.assertIn('value="1700"', html)
+        self.assertIn("1 records", html)
 
     def test_htmx_response_swaps_table_and_swimlane_out_of_band(self):
         response = self.client.get("/database/?circulation=pr", HTTP_HX_REQUEST="true")
         html = response.content.decode()
         self.assertTrue(html.lstrip().startswith('<div class="table-container"'))
         self.assertIn('hx-swap-oob="true"', html)
-        self.assertIn("1 of 1 records placed by circulation", html)
+        self.assertIn("1 of 1 records shown", html)
 
     def test_table_columns_and_cells(self):
         item = make_item(circulation="co", date_start=1755, date_precision="circa")
@@ -94,7 +111,6 @@ class DatabaseListViewTest(TestCase):
             "Form",
             "Origin",
             "Circulation",
-            "Actions",
         ]:
             self.assertIn(header, html)
         self.assertIn("border-dotted", html)  # approximate date
@@ -102,7 +118,7 @@ class DatabaseListViewTest(TestCase):
         self.assertIn("Kingston", html)
         self.assertIn("Madras", html)
         self.assertIn("Unassigned", html)
-        self.assertIn(f"/database/{item.pk}/quick-view/", html)
+        self.assertIn(f'data-href="/database/{item.pk}/"', html)
 
     def test_filters(self):
         def ids(query):
@@ -136,26 +152,6 @@ class DatabaseListViewTest(TestCase):
         self.assertNotIn('name="keyword"', html)
 
 
-class QuickViewTest(TestCase):
-    def test_public_record_returns_row_partial(self):
-        item = make_item(
-            circulation="td",
-            date_start=1680,
-            summary="Local consumption of coarse textiles.",
-        )
-        add_place(item, "origin", "India", precision="area")
-        html = self.client.get(f"/database/{item.pk}/quick-view/").content.decode()
-        self.assertTrue(html.lstrip().startswith("<tr"))
-        self.assertIn(f"Quick view &middot; Record {item.pk}", html)
-        self.assertIn("Local consumption", html)
-        self.assertIn("Place: area only", html)
-
-    def test_private_record_is_404(self):
-        item = make_item(is_public=False)
-        self.assertEqual(
-            self.client.get(f"/database/{item.pk}/quick-view/").status_code, 404
-        )
-
 
 class RecordPageTest(TestCase):
     def setUp(self):
@@ -182,6 +178,8 @@ class RecordPageTest(TestCase):
         html = response.content.decode()
         self.assertIn("Record: Weavers, Madras, 1680", html)
         self.assertIn("This record highlighted", html)
+        self.assertIn("/database/?year_range=1680-1684&amp;circulation=td", html)
+        self.assertNotIn("data-brush", html)
         self.assertIn("Coarse cloth was sold weekly.", html)
         self.assertIn("Located to an area only", html)
         self.assertIn("No images are available for this record.", html)
@@ -189,7 +187,7 @@ class RecordPageTest(TestCase):
     def test_unplaced_record_does_not_dim_the_timeline(self):
         unassigned = make_item(date_start=1750)
         response = self.get(unassigned.pk)
-        bars = [b for lane in response.context["timeline"].lanes for b in lane.bars]
+        bars = [b for lane in response.context["timeline"].lanes for b in lane.bins]
         self.assertTrue(bars)
         self.assertFalse(any(b.dimmed for b in bars))
         self.assertIn("not placed on the timeline", response.content.decode())

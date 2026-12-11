@@ -1,1 +1,1 @@
-{% load database_tags %}{{ record|date_display }}
+{% load database_tags %}<a href="{% url 'textile_single' item_id=record.pk %}" class="hover:underline">{{ record|date_display }}</a>

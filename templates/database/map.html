@@ -1,0 +1,692 @@
+{% extends "base.html" %}
+{% block title %}Maps &middot; Connecting Threads{% endblock title %}
+
+{% block extrahead %}
+  <style>
+    /* Dots travel along each route from origin to destination (Leaflet draws paths in that order). */
+    @keyframes flow { to { stroke-dashoffset: -100; } }
+    .route-flow { animation: flow 7s linear infinite; }
+    @media (prefers-reduced-motion: reduce) { .route-flow { animation: none; } }
+    #map .leaflet-overlay-pane path, #map .leaflet-marker-icon { transition: opacity 0.15s; }
+    #map.net .leaflet-overlay-pane path:not(.in-net) { opacity: 0.1; }
+    #map.net .leaflet-marker-icon { opacity: 0.25; }
+    #map.net .leaflet-marker-icon.in-net { opacity: 1; }
+    /* Broad regions: an atlas-style label, and a blurred haze over the region shown when it is in focus. */
+    .region-haze { opacity: 0; filter: blur(9px); transition: opacity 0.25s; pointer-events: none; }
+    .region-haze.on { opacity: 0.8; }
+    .region-label { white-space: nowrap; transform: translate(-50%, -50%); cursor: pointer; text-align: center; font-style: italic;
+      font-weight: 600; font-size: 13px; letter-spacing: 0.28em; text-transform: uppercase; color: #4c4842;
+      text-shadow: 0 0 3px #fbfaf7, 0 0 3px #fbfaf7, 0 0 6px #fbfaf7; }
+    .region-label small { display: block; font-size: 11px; font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; color: #8a867c; }
+    .region-label:hover, .region-label.on { color: #9c3a2e; }
+    #map-help[open] { position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%); margin: 0; }
+    #map-wrap.drawer-open #map-info { right: calc(24rem + 0.75rem); }
+    [data-view-only][hidden] { display: none; }
+    @media (max-width: 639px) { #map-wrap.drawer-open #map-info { display: none; } }
+  </style>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+{% endblock extrahead %}
+
+{% block main %}
+  {# Full width: the map fills the window below the stripe and nav (81px); title, filters and key sit in the side panel. #}
+  <main class="lg:flex lg:h-[calc(100vh-81px)]">
+    <aside class="space-y-5 border-b border-rule bg-paper p-5 lg:w-[320px] lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+      <header>
+        <h1 class="font-display text-[32px] font-semibold leading-none tracking-[-0.02em] text-ink">Maps</h1>
+        <button type="button" id="help-open" class="mt-3 font-display text-[14px] underline hover:text-madras-red" aria-haspopup="dialog">How to use this map</button>
+      </header>
+
+      <dialog id="map-help" aria-labelledby="map-help-title" class="w-[min(40rem,calc(100vw-2rem))] max-h-[85vh] overflow-y-auto rounded-lg border border-rule bg-paper p-0 text-ink shadow-xl backdrop:bg-ink/40">
+        <div class="p-6">
+          <div class="flex items-start justify-between gap-4">
+            <h2 id="map-help-title" class="font-display text-[24px] font-semibold leading-tight">How to use this map</h2>
+            <form method="dialog"><button class="-mr-2 -mt-1 rounded px-2 text-[24px] leading-none text-sub hover:text-madras-red" aria-label="Close">&times;</button></form>
+          </div>
+          <div class="mt-3 space-y-4 font-serif text-[15px] leading-[1.55] text-sub">
+            <p>The map shows where published records place Madras textiles: where they were made, traded and worn, and the routes between. Positions are approximate, and every place and route links back to its records.</p>
+            <section>
+              <h3 class="lbl mb-1 text-ink">Two views</h3>
+              <p><strong class="text-ink">Network</strong> shows everything at once. Hover a place, a region&rsquo;s name or a route to see a summary in the corner and pick out its records&rsquo; network; click to open the records in a panel. <strong class="text-ink">Timelapse</strong> plays the records through time: goods move along their routes, places glow when a record is dated there, and the chart below shows how many records there are each year. Press Play, or drag the year slider.</p>
+            </section>
+            <section>
+              <h3 class="lbl mb-1 text-ink">Three kinds of place</h3>
+              <p>A solid dot is a <strong class="text-ink">known place</strong>, such as a port or town. A dashed dot is a <strong class="text-ink">country or region</strong>, outlined where a modern boundary is a fair stand-in for the period one, or a place whose identification is doubtful. A name in spaced italics, like <span class="font-semibold uppercase italic tracking-[.2em] text-ink">India</span>, is a <strong class="text-ink">broad region</strong>: the records place things somewhere within it, not at a known spot. Hover the name to see its rough extent.</p>
+            </section>
+            <section>
+              <h3 class="lbl mb-1 text-ink">Routes</h3>
+              <p>Dots travel along each route from origin to destination, and the wider the line, the more records follow it. Long voyages follow modern sea lanes, with the Suez and Panama canals only after they opened; before 1850, Atlantic crossings follow the sailing routes, out by the Canaries and home by the Azores. A dashed line is a likely route. A line that fades out goes to or from a broad region, where the exact place is unknown.</p>
+            </section>
+            <section>
+              <h3 class="lbl mb-1 text-ink">Narrowing it down</h3>
+              <p>Use the filters to show one place, one textile type, particular activities, or only certain or uncertain records. &ldquo;Show all&rdquo; clears them. From a record&rsquo;s page, &ldquo;View on the map&rdquo; opens the map showing just that record.</p>
+            </section>
+          </div>
+        </div>
+      </dialog>
+
+      <div class="flex rounded-md border border-rule bg-white p-0.5 font-display text-[14px]" role="tablist" aria-label="Map view">
+        <button type="button" role="tab" data-view="network" aria-selected="true" class="flex-1 rounded px-3 py-1.5 text-sub aria-selected:bg-navy aria-selected:text-paper">Network</button>
+        <button type="button" role="tab" data-view="timelapse" aria-selected="false" class="flex-1 rounded px-3 py-1.5 text-sub aria-selected:bg-navy aria-selected:text-paper">Timelapse</button>
+      </div>
+
+      <p id="map-focus" class="hidden font-display text-[14px]"></p>
+
+      <form id="map-filters" class="space-y-4" aria-label="Filter the map">
+        <div>
+          <label class="lbl mb-2 block" for="f-place">Place</label>
+          <select id="f-place" class="fn-select"><option value="">All places</option></select>
+        </div>
+        <div>
+          <label class="lbl mb-2 block" for="f-textile">Textile type</label>
+          <select id="f-textile" class="fn-select"><option value="">All textile types</option></select>
+        </div>
+        <fieldset>
+          <legend class="lbl mb-2">Activity</legend>
+          <div class="flex flex-wrap gap-2">
+            {% for value, label, chip in activity_chips %}
+              <label class="cursor-pointer">
+                <input type="checkbox" name="activity" value="{{ value }}" class="peer sr-only" checked>
+                <span class="inline-flex items-center rounded border border-transparent px-2 py-1 font-mono text-[11.5px] font-semibold opacity-50 peer-checked:border-current peer-checked:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-navy {{ chip }}">{{ label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend class="lbl mb-2">Certainty</legend>
+          <div class="space-y-1 font-display text-[14px]">
+            <label class="flex items-center gap-2"><input type="radio" name="certainty" value="" checked> All</label>
+            <label class="flex items-center gap-2"><input type="radio" name="certainty" value="certain"> Certain only</label>
+            <label class="flex items-center gap-2"><input type="radio" name="certainty" value="uncertain"> Uncertain only</label>
+          </div>
+          <p class="mt-1 font-serif text-[13px] text-faint">Uncertain: the link or route is only likely, or the place itself is doubtfully identified.</p>
+        </fieldset>
+        <div class="flex items-center justify-between gap-3">
+          <p id="map-count" class="font-display text-[13.5px] text-sub" aria-live="polite"></p>
+          <button type="reset" class="font-display text-[13.5px] underline hover:text-madras-red">Show all</button>
+        </div>
+      </form>
+
+      <ul class="space-y-1.5 border-t border-rule pt-4 font-display text-[13.5px] text-sub" aria-label="Map key">
+        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-3 rounded-full bg-madras-gold align-middle"></span>Known place: a city, port or town</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-3 rounded-full border-2 border-dashed border-ink align-middle"></span>Country or region, or a doubtful identification</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-3 w-5 border border-[#9a978c] bg-ink/[0.06] align-middle"></span>Country or region outline (modern boundary as a stand-in)</li>
+        <li data-view-only="network"><span class="mr-2 inline-block font-serif text-[10px] font-semibold uppercase italic tracking-[.2em] text-ink align-middle">Asia</span>Broad region: somewhere within it. Hover the name to see its extent</li>
+        <li data-view-only="network"><span class="mr-2 inline-block h-[3px] w-6 bg-gradient-to-r from-madras-gold/70 to-transparent align-middle"></span>Route fading out: it goes to or from a broad region, so the exact place is unknown</li>
+        <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-[3px] border-madras-gold/40 align-middle"></span>Route: dots travel from origin to destination; the wider the line, the more records. Long voyages follow modern sea lanes, with the Suez and Panama canals only after they opened. Before 1850, Atlantic crossings to the Caribbean and South America follow the sailing routes: out by the Canaries and the trade winds, home by the Azores</li>
+        <li data-view-only="network"><span class="mr-2 inline-block w-6 border-t-2 border-dashed border-madras-gold align-middle"></span>Likely route</li>
+        <li data-view-only="network">Hover or click a place to pick out its records&rsquo; network.</li>
+        <li data-view-only="timelapse" hidden><span class="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-madras-gold align-middle"></span>A record&rsquo;s goods moving along its route, from place to place in order where the order is known</li>
+        <li data-view-only="timelapse" hidden><span class="mr-2 inline-block h-2.5 w-2.5 rounded-full border-2 border-madras-gold bg-white align-middle"></span>Date approximate</li>
+        <li data-view-only="timelapse" hidden><span class="mr-2 inline-block h-3 w-3 rounded-full bg-madras-green/70 align-middle"></span>A place glows in its activity&rsquo;s colour when a record is dated there, then fades to a grey trace</li>
+        <li data-view-only="timelapse" hidden>The chart shows records by activity as a 5-year rolling average; hover it for each year&rsquo;s counts. Records spanning 50 years or more are left out.</li>
+      </ul>
+    </aside>
+
+    <div id="map-wrap" class="relative h-[80vh] overflow-hidden lg:h-auto lg:flex-1">
+      <div id="map" class="absolute inset-0" role="region" aria-label="Map of record places and routes"></div>
+      {# Hover summary, pinned to the corner so it doesn't chase the pointer. #}
+      <div id="map-info" class="pointer-events-none absolute right-3 top-3 z-[1000] hidden w-72 max-w-[calc(100%-5rem)] rounded-lg border border-rule bg-white/95 p-3 font-display text-[13.5px] text-ink shadow-md transition-[right] duration-200" aria-live="polite"></div>
+      {# Timelapse controls and chronology chart. #}
+      <div id="chrono" class="absolute inset-x-0 bottom-0 z-[1000] hidden border-t border-rule bg-paper px-4 pb-2 pt-2">
+        <div class="flex items-center gap-3">
+          <button id="tl-play" type="button" class="w-[72px] rounded-md bg-navy px-3 py-1 font-display text-[13.5px] text-paper hover:bg-ink">Play</button>
+          <span id="tl-year" class="font-display text-[24px] font-semibold tabular-nums leading-none text-ink"></span>
+          <span id="tl-note" class="hidden font-display text-[12.5px] text-faint sm:inline"></span>
+          <label class="ml-auto font-display text-[13px] text-sub">Speed
+            <select id="tl-speed" class="ml-1 rounded border border-rule bg-white px-1 py-0.5">
+              <option value="1">1 year/s</option><option value="3" selected>3 years/s</option><option value="10">10 years/s</option>
+            </select>
+          </label>
+        </div>
+        <svg id="tl-chart" class="mt-2 block h-[56px] w-full" aria-hidden="true"></svg>
+        <input id="tl-scrub" type="range" step="1" class="block w-full accent-[#9c3a2e]" aria-label="Year">
+      </div>
+      {# Click opens the records here. #}
+      <section id="map-drawer" class="absolute inset-y-0 right-0 z-[1001] w-full max-w-sm translate-x-full overflow-y-auto border-l border-rule bg-paper p-5 shadow-xl transition-transform duration-200 ease-out" aria-label="Records" aria-hidden="true">
+        <button id="drawer-close" type="button" class="float-right -mr-1 -mt-1 rounded px-2 text-[22px] leading-none text-sub hover:text-madras-red" aria-label="Close">&times;</button>
+        <div id="drawer-body"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      const COLORS = {production: "#3a6b52", circulation: "#9a7328", consumption: "#9c3a2e"};
+      const OTHER = "#9a978c";
+      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      const recordLink = (e) => `<a class="underline" href="/database/${encodeURIComponent(e.item)}/">${esc(e.title || e.item)}</a> <span class="text-faint">${esc(e.date_display)}</span>`;
+
+      const data = await (await fetch("{% url 'map_data' %}")).json();
+      const focus = new URLSearchParams(location.search).get("item");
+      let {events: allEvents, routes: allRoutes} = data;
+      if (focus) {
+        allEvents = allEvents.filter((e) => e.item === focus);
+        allRoutes = allRoutes.filter((r) => r.item === focus);
+        const title = (allEvents[0] || allRoutes[0] || {}).title;
+        const note = document.getElementById("map-focus");
+        note.innerHTML = title
+          ? `Showing places for <strong>${esc(title)}</strong>. <a class="underline" href="{% url 'map' %}">Show all records</a>`
+          : `This record has no mapped places. <a class="underline" href="{% url 'map' %}">Show all records</a>`;
+        note.classList.remove("hidden");
+      }
+
+      // Records at each place (for the place filter), over everything before filtering.
+      const recordsAt = {};
+      for (const e of allEvents) (recordsAt[e.place] ||= new Set()).add(e.item);
+      for (const r of allRoutes) for (const id of [r.from, r.to]) (recordsAt[id] ||= new Set()).add(r.item);
+      const form = document.getElementById("map-filters");
+      const fill = (select, options) => select.insertAdjacentHTML("beforeend",
+        options.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join(""));
+      fill(form.querySelector("#f-place"), Object.keys(recordsAt).map((id) => [id, data.places[id].name])
+          .sort((a, b) => a[1].localeCompare(b[1])));
+      fill(form.querySelector("#f-textile"), [...new Set([...allEvents, ...allRoutes].flatMap((e) => e.textile_types))]
+          .sort().map((t) => [t, t]));
+
+      const map = L.map("map", {worldCopyJump: true}).setView([20, 40], 2);
+      // No modern city labels, so period names (Madras, not Chennai) aren't contradicted.
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 10,
+        attribution: "Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ",
+      }).addTo(map);
+      const layers = L.layerGroup().addTo(map);
+      // Broad regions: each haze in its own pane (blurred by CSS), shown while the region is in focus.
+      const hazePanes = {};
+      for (const [key, r] of Object.entries(data.regions)) {
+        map.createPane(`haze-${key}`).classList.add("region-haze");
+        map.getPane(`haze-${key}`).style.zIndex = 350;
+        L.polygon(r.haze.map((ring) => [ring]), {pane: `haze-${key}`, stroke: false, fillColor: "#9a7328", fillOpacity: 0.7, interactive: false}).addTo(map);
+        hazePanes[key] = map.getPane(`haze-${key}`);
+      }
+      let pinnedRegion = null;
+      const showHaze = (key) => {
+        for (const [k, pane] of Object.entries(hazePanes)) pane.classList.toggle("on", k === key);
+        document.querySelectorAll(".region-label").forEach((el) => el.classList.toggle("on", el.dataset.region === key));
+      };
+      const mapEl = document.getElementById("map");
+      const pos = (id) => [data.places[id].lat, data.places[id].lng];
+      const doubtfulPlace = (id) => data.places[id].coord_status === "uncertain";
+
+      const ACTIVITY = {production: "Production", circulation: "Circulation", consumption: "Consumption",
+        depiction: "Depicted", discussion: "Discussed"};
+      const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+      const placeName = (id) => esc(data.places[id].name);
+      const legName = (l) => `${placeName(l.from)} &rarr; ${placeName(l.to)}`;
+      const recordList = (rows) => `<ul class="mt-2 space-y-2 font-serif text-[14px]">${rows.map((e) => `<li>${recordLink(e)}${e.note ? `<br><span class="font-display text-[12.5px] text-faint">${e.note}</span>` : ""}</li>`).join("")}</ul>`;
+      const groups = (pairs) => {  // [[heading, rows]] -> sections
+        return pairs.map(([heading, rows]) => `<h3 class="lbl mt-5">${heading}</h3>${recordList(rows)}`).join("");
+      };
+
+      // Hover box and slide-out drawer.
+      const wrap = document.getElementById("map-wrap");
+      const info = document.getElementById("map-info");
+      const drawer = document.getElementById("map-drawer");
+      const closeBtn = document.getElementById("drawer-close");
+      const showInfo = (html) => { info.innerHTML = html || ""; info.classList.toggle("hidden", !html); };
+      const openDrawer = (html, items, region = null) => {
+        document.getElementById("drawer-body").innerHTML = html;
+        showHaze(pinnedRegion = region);
+        drawer.classList.remove("translate-x-full");
+        drawer.setAttribute("aria-hidden", "false");
+        wrap.classList.add("drawer-open");
+        highlight(pinned = items);
+        showInfo(null);
+        closeBtn.focus({preventScroll: true});
+      };
+      const closeDrawer = () => {
+        drawer.classList.add("translate-x-full");
+        drawer.setAttribute("aria-hidden", "true");
+        wrap.classList.remove("drawer-open");
+        highlight(pinned = null);
+        showHaze(pinnedRegion = null);
+      };
+      closeBtn.addEventListener("click", closeDrawer);
+      drawer.addEventListener("click", (e) => {
+        const only = e.target.closest("[data-only-place]");
+        if (!only) return;
+        form.querySelector("#f-place").value = only.dataset.onlyPlace;
+        form.dispatchEvent(new Event("change"));
+      });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+      // Hover previews a network and its summary; a click pins it in the drawer.
+      const interact = (layer, items, summary, details, region = null) => layer
+        .on("mouseover", () => { highlight(items); showInfo(summary); showHaze(region ?? pinnedRegion); })
+        .on("mouseout", () => { highlight(pinned); showInfo(null); showHaze(pinnedRegion); })
+        .on("click", () => openDrawer(details(), items, region));
+
+      // Network highlight state; rebuilt on every draw. highlight() takes the set of records to light up.
+      let placeItems, itemPlaces, placeEls, routeEls, detailsFor, pinned = null;
+      const highlight = (items) => {
+        if (!items) return mapEl.classList.remove("net");
+        const places = new Set([...items].flatMap((i) => [...itemPlaces[i]]));
+        for (const [pid, els] of Object.entries(placeEls)) els.forEach((el) => el.classList.toggle("in-net", places.has(pid)));
+        for (const {el, flowItems} of routeEls) el.classList.toggle("in-net", [...flowItems].some((i) => items.has(i)));
+        mapEl.classList.add("net");
+      };
+
+      // Timelapse: no route lines; each leg sends a dot along its path over TRAVEL timeline years, and
+      // places glow when a record is dated there (on arrival, for a route's destination), then fade.
+      const TRAVEL = 2, FADE = 3, LONG_SPAN = 50;
+      const timelapse = (() => {
+        const layer = L.layerGroup();
+        const chrono = document.getElementById("chrono");
+        const playBtn = document.getElementById("tl-play");
+        const yearEl = document.getElementById("tl-year");
+        const scrub = document.getElementById("tl-scrub");
+        const speedEl = document.getElementById("tl-speed");
+        const chart = document.getElementById("tl-chart");
+        let legs = [], pulses = [], glows = {}, dots = new Map(), first = 0, last = 0, t = 0, playing = false, frameReq = null, active = false;
+        const span = (e) => (e.date_end ?? e.date_start) - e.date_start;
+        const approximate = (e) => span(e) > 0;
+
+        const build = (events, routes) => {
+          const keep = (e) => span(e) < LONG_SPAN;
+          const left = new Set([...events, ...routes].filter((e) => !keep(e)).map((e) => e.item));
+          document.getElementById("tl-note").textContent = left.size ? `${plural(left.size, "record")} spanning ${LONG_SPAN}+ years left out` : "";
+          // A route's places light up when its dot passes: the origin at the start, the destination on arrival.
+          const offset = {};  // item>place -> years after the record's date
+          legs = routes.filter(keep).map((r) => {
+            const delay = r.order_status === "known" && r.leg ? (r.leg - 1) * TRAVEL : 0;
+            offset[`${r.item}>${r.from}`] = Math.min(offset[`${r.item}>${r.from}`] ?? Infinity, delay);
+            offset[`${r.item}>${r.to}`] = Math.max(offset[`${r.item}>${r.to}`] ?? 0, delay + TRAVEL);
+            const path = r.path || [pos(r.from), pos(r.to)];
+            const pts = path.map((ll) => map.project(ll, 0));
+            const cum = [0];
+            for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
+            return {r, path, cum, start: r.date_start + delay};
+          });
+          pulses = events.filter(keep).map((e) => ({e, place: String(e.place), start: e.date_start + (offset[`${e.item}>${e.place}`] ?? 0)}));
+          for (const l of legs) for (const id of [l.r.from, l.r.to]) {  // route ends with no event of their own still light up
+            const key = `${l.r.item}>${id}`;
+            if (!pulses.some((p) => p.e.item === l.r.item && p.place === String(id))) {
+              pulses.push({e: {...l.r, activity: "circulation"}, place: String(id), start: l.r.date_start + (offset[key] ?? 0)});
+            }
+          }
+          const starts = [...pulses.map((p) => p.start), ...legs.map((l) => l.start + TRAVEL)];
+          first = starts.length ? Math.floor(Math.min(...pulses.map((p) => p.start), ...legs.map((l) => l.start))) : 0;
+          last = starts.length ? Math.ceil(Math.max(...starts)) + FADE : 0;
+          Object.assign(scrub, {min: first, max: last});
+          t = Math.min(Math.max(t || first, first), last);
+
+          layer.clearLayers();
+          dots = new Map();
+          glows = {};
+          // A broad region's places glow together, as the region's haze rather than a dot.
+          const glowKey = (id) => (data.places[id].region ? `region:${data.places[id].region}` : id);
+          for (const id of new Set(pulses.map((q) => glowKey(q.place)))) {
+            const region = id.startsWith("region:") ? id.slice(7) : null;
+            const p = region ? {name: data.regions[region].label, lat: data.regions[region].at[0], lng: data.regions[region].at[1]} : data.places[id];
+            const marker = L.circleMarker([p.lat, p.lng], {radius: region ? 14 : 3, weight: 1, color: OTHER, fillColor: OTHER, fillOpacity: 0, opacity: 0}).addTo(layer);
+            const here = pulses.filter((q) => glowKey(q.place) === id);
+            marker.on("mouseover", () => {
+              const sofar = new Set(here.filter((q) => q.start <= t).map((q) => q.e.item)).size;
+              showInfo(`<strong>${esc(p.name)}</strong><p class="mt-1 text-sub">${plural(sofar, "record")} here by ${Math.floor(t)}</p><p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`);
+            }).on("mouseout", () => showInfo(null)).on("click", () => {
+              pause();
+              if (detailsFor[id]) openDrawer(detailsFor[id](), null);
+            });
+            glows[id] = {marker, here, region};
+          }
+          renderChart();
+          if (active) frame();
+        };
+
+        const pointAlong = (leg, f) => {
+          const target = f * leg.cum.at(-1);
+          let i = 1;
+          while (i < leg.cum.length - 1 && leg.cum[i] < target) i++;
+          const seg = leg.cum[i] - leg.cum[i - 1];
+          const k = seg ? (target - leg.cum[i - 1]) / seg : 0;
+          const a = leg.path[i - 1], b = leg.path[i];
+          return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+        };
+
+        const frame = () => {
+          yearEl.textContent = Math.floor(t);
+          scrub.value = Math.floor(t);
+          chart.querySelector("#tl-cursor")?.setAttribute("x", x(t) - 1);
+          legs.forEach((leg, i) => {
+            const f = (t - leg.start) / TRAVEL;
+            let dot = dots.get(i);
+            if (f < 0 || f >= 1) {
+              if (dot) { layer.removeLayer(dot); dots.delete(i); }
+              return;
+            }
+            if (!dot) {
+              const hollow = approximate(leg.r);
+              dot = L.circleMarker(pointAlong(leg, f), {radius: 4, weight: 2, color: COLORS.circulation, fillColor: hollow ? "#fff" : COLORS.circulation,
+                fillOpacity: 1, interactive: false}).addTo(layer);
+              dots.set(i, dot);
+            }
+            dot.setLatLng(pointAlong(leg, f));
+          });
+          for (const {marker, here, region} of Object.values(glows)) {
+            let glow = 0, color = OTHER, strongest = 0, seen = false;
+            for (const q of here) {
+              const age = t - q.start;
+              if (age < 0) continue;
+              seen = true;
+              if (age < FADE) {
+                const g = 1 - age / FADE;
+                glow += g;
+                if (g > strongest) { strongest = g; color = COLORS[q.e.activity] || OTHER; }
+              }
+            }
+            if (region) {  // the haze brightens with the region's records, then settles to a faint trace
+              hazePanes[region].style.opacity = seen ? String(glow ? 0.2 + 0.5 * Math.min(glow, 1) : 0.12) : "0";
+              continue;
+            }
+            marker.setStyle(seen ? {
+              radius: 3 + 7 * Math.sqrt(Math.min(glow, 3)), color: glow ? color : OTHER, fillColor: glow ? color : OTHER,
+              fillOpacity: glow ? 0.25 + 0.5 * Math.min(glow, 1) : 0.35, opacity: glow ? 0.9 : 0.5,
+            } : {opacity: 0, fillOpacity: 0});
+          }
+        };
+
+        // Chart: records per year, stacked by activity; redrawn on build and resize.
+        let x = () => 0;
+        const renderChart = () => {
+          const w = chart.clientWidth, h = 56;
+          if (!w || last <= first) { chart.innerHTML = ""; return; }
+          x = (year) => ((year - first) / (last - first)) * w;
+          const perYear = {};
+          for (const q of pulses) {
+            const key = Math.floor(q.e.date_start);
+            const a = q.e.activity in COLORS ? q.e.activity : "other";
+            ((perYear[key] ||= {})[a] ||= new Set()).add(q.e.item);
+          }
+          // Stacked areas of a 5-year rolling average: most years hold 0-2 records, so raw counts are spikes.
+          const ACTS = ["production", "circulation", "consumption", "other"];
+          const years = Array.from({length: last - first + 1}, (_, i) => first + i);
+          const raw = (year, a) => perYear[year]?.[a]?.size || 0;
+          const smooth = years.map((year) => ACTS.map((a) => {
+            let n = 0;
+            for (let d = -2; d <= 2; d++) n += raw(year + d, a);
+            return n / 5;
+          }));
+          const max = Math.max(0.2, ...smooth.map((row) => row.reduce((a, b) => a + b, 0)));
+          const yOf = (v) => h - 12 - (v / max) * (h - 14);
+          let bars = "", below = years.map(() => 0);
+          ACTS.forEach((a, k) => {
+            const above = below.map((v, i) => v + smooth[i][k]);
+            const top = years.map((year, i) => `${x(year)},${yOf(above[i])}`);
+            const bottom = years.map((year, i) => `${x(year)},${yOf(below[i])}`).reverse();
+            bars += `<polygon points="${[...top, ...bottom].join(" ")}" fill="${COLORS[a] || OTHER}" fill-opacity="0.85"/>`;
+            below = above;
+          });
+          // Invisible per-year strips carry the exact counts as hover titles.
+          const colW = w / years.length;
+          for (const year of years) {
+            const counts = ACTS.map((a) => [a, raw(year, a)]).filter(([, n]) => n);
+            if (counts.length) bars += `<rect x="${x(year) - colW / 2}" y="0" width="${colW}" height="${h - 12}" fill="transparent"><title>${year}: ${counts.map(([a, n]) => `${a} ${n}`).join(", ")}</title></rect>`;
+          }
+          const step = last - first > 200 ? 50 : 25;
+          let ticks = "";
+          for (let year = Math.ceil(first / step) * step; year <= last; year += step) {
+            ticks += `<text x="${x(year)}" y="${h - 1}" font-size="10" fill="#77746b" text-anchor="middle" font-family="inherit">${year}</text>`;
+          }
+          chart.innerHTML = `${bars}${ticks}<rect id="tl-cursor" x="${x(t) - 1}" y="0" width="2" height="${h - 12}" fill="#9c3a2e"/>`;
+        };
+        window.addEventListener("resize", () => active && renderChart());
+
+        let lastTime = null;
+        const tick = (now) => {
+          if (lastTime !== null) t += ((now - lastTime) / 1000) * +speedEl.value;
+          lastTime = now;
+          if (t >= last) { t = last; pause(); }
+          frame();
+          if (playing) frameReq = requestAnimationFrame(tick);
+        };
+        const play = () => {
+          if (t >= last) t = first;
+          playing = true; lastTime = null;
+          playBtn.textContent = "Pause";
+          frameReq = requestAnimationFrame(tick);
+        };
+        const pause = () => {
+          playing = false;
+          cancelAnimationFrame(frameReq);
+          playBtn.textContent = "Play";
+        };
+        playBtn.addEventListener("click", () => (playing ? pause() : play()));
+        scrub.addEventListener("input", () => { t = +scrub.value; frame(); });
+
+        const show = (on) => {
+          active = on;
+          chrono.classList.toggle("hidden", !on);
+          mapEl.style.bottom = on ? `${chrono.offsetHeight}px` : "0";
+          map.invalidateSize();
+          if (on) { map.removeLayer(layers); layer.addTo(map); renderChart(); frame(); }
+          else {
+            pause(); map.removeLayer(layer); layers.addTo(map);
+            for (const pane of Object.values(hazePanes)) pane.style.opacity = "";  // back to hover-only hazes
+          }
+        };
+        return {build, show};
+      })();
+
+      const draw = () => {
+        const f = new FormData(form);
+        const place = form.querySelector("#f-place").value;
+        const textile = form.querySelector("#f-textile").value;
+        const activities = new Set(f.getAll("activity"));
+        const certainty = f.get("certainty");
+        const keepRecord = (e) => (!place || recordsAt[place].has(e.item)) && (!textile || e.textile_types.includes(textile));
+        const keepCertainty = (uncertain) => !certainty || (certainty === "uncertain") === uncertain;
+        const activityOf = (e) => (e.activity in COLORS ? e.activity : "other");
+        const events = allEvents.filter((e) => keepRecord(e) && activities.has(activityOf(e))
+          && keepCertainty(e.certainty === "likely" || doubtfulPlace(e.place)));
+        const routes = activities.has("routes") ? allRoutes.filter((r) => keepRecord(r)
+          && keepCertainty(r.certainty === "likely" || doubtfulPlace(r.from) || doubtfulPlace(r.to))) : [];
+
+        layers.clearLayers();
+        closeDrawer();
+        showInfo(null);
+        placeItems = {}; itemPlaces = {}; placeEls = {}; routeEls = []; detailsFor = {};
+        const touch = (p, item) => {
+          (placeItems[p] ||= new Set()).add(item);
+          (itemPlaces[item] ||= new Set()).add(String(p));
+        };
+        for (const e of events) touch(e.place, e.item);
+        for (const r of routes) { touch(r.from, r.item); touch(r.to, r.item); }
+        const bounds = [];
+
+        // Region outlines first, so routes and markers sit on top.
+        for (const id of Object.keys(placeItems)) {
+          const p = data.places[id];
+          if (!p.shape) continue;
+          const layer = L.geoJSON(p.shape, {
+            interactive: false,
+            style: {color: OTHER, weight: 0.8, fillColor: "#1a1a1a", fillOpacity: 0.06},
+          }).addTo(layers);
+          placeEls[id] = layer.getLayers().map((l) => l.getElement());
+          bounds.push(layer.getBounds().getSouthWest(), layer.getBounds().getNorthEast());
+        }
+
+        // Bundle routes: cut every leg's path into directed segments and count the records on each,
+        // then rejoin consecutive segments carried by the same records. Legs sharing a stretch of sea
+        // lane produce the same stretch, drawn once and wider; opposite directions stay apart.
+        const segments = {};
+        const segKey = (a, b) => `${a}|${b}`;
+        const legPaths = routes.map((r) => ({r, path: r.path || [pos(r.from), pos(r.to)]}));  // long legs come with a sea path
+        for (const {r, path} of legPaths) {
+          for (let i = 1; i < path.length; i++) {
+            if (String(path[i - 1]) === String(path[i])) continue;
+            const seg = (segments[segKey(path[i - 1], path[i])] ||= {legs: new Map()});
+            seg.legs.set(`${r.item}>${r.from}>${r.to}`, r);
+          }
+        }
+        const stretches = new Map();
+        for (const {path} of legPaths) {
+          let run = null;
+          for (let i = 1; i < path.length; i++) {
+            const seg = segments[segKey(path[i - 1], path[i])];
+            if (!seg) continue;
+            const sig = [...seg.legs.keys()].sort().join(",");
+            if (run && run.sig === sig && String(run.coords.at(-1)) === String(path[i - 1])) {
+              run.coords.push(path[i]);
+            } else {
+              run = {sig, legs: [...seg.legs.values()], coords: [path[i - 1], path[i]]};
+              stretches.set(`${segKey(path[i - 1], path[i])}#${sig}`, run);  // a later leg finds the same run here
+            }
+          }
+          bounds.push(...path);
+        }
+        // A stretch ending (or starting) at a broad region's gateway fades out over its last FADE_LEN degrees.
+        const FADE_LEN = 14, STEPS = 6;
+        const fadeSplit = (coords, fadeStart, fadeEnd) => {
+          if (!fadeStart && !fadeEnd) return [[coords, 1]];
+          const cum = [0];
+          for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]));
+          const total = cum.at(-1), len = Math.min(FADE_LEN, total * (fadeStart && fadeEnd ? 0.5 : 0.8));
+          const at = (d) => {
+            let i = 1;
+            while (i < cum.length - 1 && cum[i] < d) i++;
+            const k = cum[i] - cum[i - 1] ? (d - cum[i - 1]) / (cum[i] - cum[i - 1]) : 0;
+            return [coords[i - 1][0] + (coords[i][0] - coords[i - 1][0]) * k, coords[i - 1][1] + (coords[i][1] - coords[i - 1][1]) * k];
+          };
+          const part = (d0, d1) => [at(d0), ...coords.filter((_, i) => cum[i] > d0 && cum[i] < d1), at(d1)];
+          const a = fadeStart ? len : 0, b = fadeEnd ? total - len : total, out = [];
+          if (b > a) out.push([part(a, b), 1]);
+          for (let s = 0; s < STEPS; s++) {
+            const f = 1 - (s + 1) / (STEPS + 1);
+            if (fadeEnd) out.push([part(b + (len * s) / STEPS, b + (len * (s + 1)) / STEPS), f]);
+            if (fadeStart) out.push([part(a - (len * (s + 1)) / STEPS, a - (len * s) / STEPS), f]);
+          }
+          return out;
+        };
+        const gateway = (id) => String(data.regions[data.places[id].region]?.gateway);
+        for (const {legs, coords} of stretches.values()) {
+          const fadeEnd = legs.every((l) => l.fade_end && String(coords.at(-1)) === gateway(l.to));
+          const fadeStart = legs.every((l) => l.fade_start && String(coords[0]) === gateway(l.from));
+          const records = [...new Map(legs.map((l) => [l.item, l])).values()];
+          const n = records.length;
+          const weight = Math.min(2 + 1.5 * Math.sqrt(n), 12);
+          const gap = n === 1 ? 20 : n < 5 ? 12.5 : 10;  // each divides the 100px the animation moves, so it loops smoothly
+          const likely = legs.every((l) => l.certainty === "likely");
+          const line = L.featureGroup(fadeSplit(coords, fadeStart, fadeEnd).flatMap(([pts, f]) => [
+            L.polyline(pts, {color: COLORS.circulation, weight, opacity: 0.3 * f, dashArray: likely ? "6 5" : null}),
+            L.polyline(pts, {color: COLORS.circulation, weight: Math.min(weight, 5), opacity: 0.9 * f,
+              dashArray: `0 ${gap}`, lineCap: "round", className: "route-flow", interactive: false}),
+          ])).addTo(layers);
+          const byLeg = {};
+          for (const l of legs) (byLeg[legName(l)] ||= []).push({...l, note: l.certainty === "likely" ? "Likely route" : ""});
+          const top = Object.entries(byLeg).sort((a, b) => b[1].length - a[1].length);
+          const flowItems = new Set(records.map((e) => e.item));
+          interact(line, flowItems,
+            `<strong>${plural(n, "record")} along this stretch</strong>` +
+            `<ul class="mt-1 text-sub">${top.slice(0, 3).map(([name, rows]) => `<li>${name} <span class="text-faint">(${rows.length})</span></li>`).join("")}` +
+            `${top.length > 3 ? `<li class="text-faint">and ${plural(top.length - 3, "other route")}</li>` : ""}</ul>` +
+            `<p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`,
+            () => `<h2 class="font-display text-[22px] font-semibold leading-tight">${plural(n, "record")} along this stretch</h2>` +
+              (legs.some((l) => l.path) ? `<p class="mt-1 font-serif text-[14px] text-sub">Sea routes follow modern shipping lanes; Atlantic crossings before 1850 follow the sailing routes.</p>` : "") +
+              groups(top));
+          line.eachLayer((l) => routeEls.push({el: l.getElement(), flowItems}));
+        }
+
+        const byPlace = {};
+        for (const e of events) (byPlace[e.place] ||= []).push(e);
+        for (const [id, list] of Object.entries(byPlace)) {
+          const p = data.places[id];
+          if (p.region) continue;  // drawn as its broad region's label below
+          const counts = {};
+          for (const e of list) counts[e.activity] = (counts[e.activity] || 0) + 1;
+          const main = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+          const doubtful = p.map_level === "area" || p.coord_status === "uncertain";
+          const color = COLORS[main] || OTHER;
+          const items = [...new Map(list.map((e) => [e.item, e])).values()];
+          const marker = L.circleMarker([p.lat, p.lng], {
+            radius: 4 + Math.sqrt(items.length) * 2, color: doubtful ? "#1a1a1a" : color,
+            weight: doubtful ? 1.5 : 1, dashArray: doubtful ? "3 3" : null,
+            fillColor: color, fillOpacity: 0.75,
+          }).addTo(layers);
+          (placeEls[id] ||= []).push(marker.getElement());
+          const kind = `${esc(p.place_type.replaceAll("_", " "))}${p.country_modern ? ", " + esc(p.country_modern) : ""}`;
+          const caveat = (p.map_level === "area" ? (p.shape ? "Outline is a modern boundary standing in for the period one." : "Region shown at a single point.") : "")
+            + (p.coord_status === "uncertain" ? " Identification of this place is uncertain." : "");
+          const byActivity = Object.entries(ACTIVITY).map(([a, label]) =>
+            [label, [...new Map(list.filter((e) => e.activity === a).map((e) => [e.item, e])).values()]]).filter(([, rows]) => rows.length);
+          const details = () => `<h2 class="font-display text-[22px] font-semibold leading-tight">${esc(p.name)}</h2>` +
+            `<p class="mt-1 font-display text-[13.5px] text-faint">${kind}</p>` +
+            (caveat ? `<p class="mt-2 font-serif text-[14px] italic text-sub">${caveat.trim()}</p>` : "") +
+            `<button type="button" data-only-place="${esc(id)}" class="mt-3 font-display text-[13.5px] underline hover:text-madras-red">Show only records connected to ${esc(p.name)}</button>` +
+            groups(byActivity);
+          detailsFor[id] = details;
+          interact(marker, placeItems[id],
+            `<strong>${esc(p.name)}</strong> <span class="text-faint">${kind}</span>` +
+            `<p class="mt-1 text-sub">${plural(items.length, "record")}: ${byActivity.map(([label, rows]) => `${label.toLowerCase()} ${rows.length}`).join(", ")}</p>` +
+            `<p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`, details);
+          bounds.push([p.lat, p.lng]);
+        }
+
+        // Broad regions: one atlas-style label each, counting every record at any of its places.
+        for (const [key, r] of Object.entries(data.regions)) {
+          const ids = Object.keys(placeItems).filter((id) => data.places[id].region === key);
+          if (!ids.length) continue;
+          const items = new Set(ids.flatMap((id) => [...placeItems[id]]));
+          const marker = L.marker(r.at, {title: r.label, icon: L.divIcon({className: "", iconSize: null,
+            html: `<div class="region-label font-serif" data-region="${key}">${esc(r.label)}<small class="font-display">${plural(items.size, "record")}</small></div>`})}).addTo(layers);
+          for (const id of ids) (placeEls[id] ||= []).push(marker.getElement());
+          const here = events.filter((e) => ids.includes(String(e.place)));
+          const byActivity = Object.entries(ACTIVITY).map(([a, label]) =>
+            [label, [...new Map(here.filter((e) => e.activity === a).map((e) => [e.item, e])).values()]]).filter(([, rows]) => rows.length);
+          const onRoutes = routes.filter((l) => ids.includes(String(l.from)) || ids.includes(String(l.to)))
+            .map((l) => ({...l, note: legName(l)}));
+          if (onRoutes.length) byActivity.push(["Routes", onRoutes]);
+          const names = ids.map((id) => esc(data.places[id].name)).join(", ");
+          const details = () => `<h2 class="font-display text-[22px] font-semibold leading-tight">${esc(r.label)}</h2>` +
+            `<p class="mt-1 font-display text-[13.5px] text-faint">Broad region, recorded as: ${names}</p>` +
+            `<p class="mt-2 font-serif text-[14px] italic text-sub">The records place these somewhere within the region, not at a known spot. The shading is modern countries, blurred, as a rough guide; routes fade where they reach it.</p>` +
+            (ids.length === 1 ? `<button type="button" data-only-place="${esc(ids[0])}" class="mt-3 font-display text-[13.5px] underline hover:text-madras-red">Show only records connected to ${esc(r.label)}</button>` : "") +
+            groups(byActivity);
+          detailsFor[`region:${key}`] = details;
+          interact(marker, items,
+            `<strong>${esc(r.label)}</strong> <span class="text-faint">broad region</span>` +
+            `<p class="mt-1 text-sub">${plural(items.size, "record")}, recorded as ${names}</p>` +
+            `<p class="mt-1 text-[12.5px] text-faint">Click for the records</p>`, details, key);
+          bounds.push(r.at);
+        }
+
+        // Collections are one marker for many records; shown only when nothing is filtered.
+        const unfiltered = !place && !textile && !certainty && activities.size === form.querySelectorAll("[name=activity]").length;
+        if (!focus && unfiltered) {
+          for (const c of data.collections) {
+            const p = data.places[c.place];
+            const marker = L.marker([p.lat, p.lng]).addTo(layers);
+            interact(marker, null, `<strong>${esc(c.name)}</strong><p class="mt-1 text-sub">${plural(c.items.length, "record")}</p>`,
+              () => `<h2 class="font-display text-[22px] font-semibold leading-tight">${esc(c.name)}</h2>${recordList(c.items)}`);
+        }
+      }
+
+      const shown = new Set([...events, ...routes].map((e) => e.item)).size;
+      const total = new Set([...allEvents, ...allRoutes].map((e) => e.item)).size;
+      document.getElementById("map-count").textContent = `${shown} of ${total} records shown`;
+      timelapse.build(events, routes);
+      return bounds;
+    };
+
+      const initial = draw();
+      if (focus && initial.length) map.fitBounds(initial, {padding: [40, 40], maxZoom: 6});
+      form.addEventListener("change", () => {
+        const bounds = draw();
+        if (form.querySelector("#f-place").value && bounds.length) map.fitBounds(bounds, {padding: [40, 40], maxZoom: 6});
+      });
+      form.addEventListener("reset", () => setTimeout(draw));  // after the browser resets the fields
+
+      const help = document.getElementById("map-help");
+      document.getElementById("help-open").addEventListener("click", () => help.showModal());
+      help.addEventListener("click", (e) => { if (e.target === help) help.close(); });  // a click on the backdrop closes it
+
+      // Tabs: the same filters and drawer drive both views.
+      const tabs = [...document.querySelectorAll("[role=tab][data-view]")];
+      const setView = (view) => {
+        for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
+        for (const el of document.querySelectorAll("[data-view-only]")) el.hidden = el.dataset.viewOnly !== view;
+        closeDrawer();
+        showInfo(null);
+        timelapse.show(view === "timelapse");
+      };
+      for (const tab of tabs) tab.addEventListener("click", () => setView(tab.dataset.view));
+    });
+  </script>
+{% endblock main %}

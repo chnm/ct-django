@@ -31,6 +31,7 @@ dependencies = [
     "psycopg2-binary>=2.9.12,<3",
     "django-prose>=2.1.0",
     "django-reversion>=6.3.0,<7",
+    "searoute>=1.6.2,<2",
 ]
 
 [dependency-groups]
