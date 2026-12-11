@@ -111,7 +111,6 @@ class DatabaseListViewTest(TestCase):
             "Form",
             "Origin",
             "Circulation",
-            "Actions",
         ]:
             self.assertIn(header, html)
         self.assertIn("border-dotted", html)  # approximate date
@@ -119,7 +118,7 @@ class DatabaseListViewTest(TestCase):
         self.assertIn("Kingston", html)
         self.assertIn("Madras", html)
         self.assertIn("Unassigned", html)
-        self.assertIn(f"/database/{item.pk}/quick-view/", html)
+        self.assertIn(f'data-href="/database/{item.pk}/"', html)
 
     def test_filters(self):
         def ids(query):
@@ -152,26 +151,6 @@ class DatabaseListViewTest(TestCase):
         self.assertIn('name="text_search"', html)
         self.assertNotIn('name="keyword"', html)
 
-
-class QuickViewTest(TestCase):
-    def test_public_record_returns_row_partial(self):
-        item = make_item(
-            circulation="td",
-            date_start=1680,
-            summary="Local consumption of coarse textiles.",
-        )
-        add_place(item, "origin", "India", precision="area")
-        html = self.client.get(f"/database/{item.pk}/quick-view/").content.decode()
-        self.assertTrue(html.lstrip().startswith("<tr"))
-        self.assertIn(f"Quick view &middot; Record {item.pk}", html)
-        self.assertIn("Local consumption", html)
-        self.assertIn("Place: area only", html)
-
-    def test_private_record_is_404(self):
-        item = make_item(is_public=False)
-        self.assertEqual(
-            self.client.get(f"/database/{item.pk}/quick-view/").status_code, 404
-        )
 
 
 class RecordPageTest(TestCase):

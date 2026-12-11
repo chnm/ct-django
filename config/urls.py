@@ -7,7 +7,7 @@ from wagtail.admin import urls as wagtailadmin_urls
 from wagtail.documents import urls as wagtaildocs_urls
 
 from catalog.admin_dashboard import get_admin_stats
-from catalog.views import DatabaseView, map_data, map_page, quick_view, record
+from catalog.views import DatabaseView, map_data, map_page, record
 from exhibits.views import about, events
 from material.views import about_crawler, index, keyword_search
 
@@ -47,7 +47,6 @@ urlpatterns = [
     path("api/map/", map_data, name="map_data"),
     # <str:> also takes old numeric TextileRecord ids, which redirect
     path("database/<str:item_id>/", record, name="textile_single"),
-    path("database/<str:item_id>/quick-view/", quick_view, name="textile_quick_view"),
     path("about/crawler/", about_crawler, name="about_crawler"),
     path("api/keywords/", keyword_search, name="keyword_search"),
     # Log in / log out controls

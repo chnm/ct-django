@@ -214,11 +214,6 @@ def record(request, item_id):
     )
 
 
-def quick_view(request, item_id):
-    item = get_object_or_404(public_items(), pk=item_id)
-    return render(request, "database/_quick_view.html", {"item": item})
-
-
 def _map_place(p, places):
     """Add a place to the map's place table; return its id, or None when it has no position."""
     if p is None or p.map_level == "unmapped":

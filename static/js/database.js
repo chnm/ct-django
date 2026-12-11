@@ -167,3 +167,12 @@ document.addEventListener("keydown", (e) => {
     applyTypedYears(controls);
   }
 });
+
+// Clicking anywhere in a results row opens the record (cmd/ctrl-click: new tab).
+// Delegated, so rows swapped in by htmx work too; real links keep their own behaviour.
+document.addEventListener("click", function (e) {
+  const row = e.target.closest("tr[data-href]");
+  if (!row || e.target.closest("a, button") || window.getSelection().toString()) return;
+  if (e.metaKey || e.ctrlKey) window.open(row.dataset.href, "_blank");
+  else window.location = row.dataset.href;
+});
