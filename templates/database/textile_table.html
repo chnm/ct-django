@@ -11,7 +11,7 @@
     </thead>
     <tbody>
       {% for row in table.paginated_rows %}
-        <tr class="border-t border-[#efe9dc] even:bg-paper-3 hover:bg-[#f6f3ec]">
+        <tr data-href="{% url 'textile_single' item_id=row.record.pk %}" class="cursor-pointer border-t border-[#efe9dc] even:bg-paper-3 hover:bg-[#f6f3ec]">
           {% for column, cell in row.items %}
             <td {{ column.attrs.td.as_html }}>{{ cell }}</td>
           {% endfor %}

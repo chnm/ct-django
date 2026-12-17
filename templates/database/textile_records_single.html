@@ -79,7 +79,7 @@
           {% endif %}
           {% if depicted %}<p class="mt-2 font-serif text-sm text-sub">Places depicted: {% for d in depicted %}{{ d.place.name_preferred }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
           {% if discussed %}<p class="mt-2 font-serif text-sm text-sub">Places discussed: {% for d in discussed %}{{ d.place.name_preferred }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
-          <p class="mt-3 font-mono text-[11.5px] text-faint">Map view arrives with the spatial explorer.</p>
+          {% if route or depicted or discussed %}<p class="mt-3 font-display text-[14px]"><a href="{% url 'map' %}?item={{ item.pk|urlencode }}" class="underline hover:text-madras-red">View on the map &rarr;</a></p>{% endif %}
         </div>
       </section>
 

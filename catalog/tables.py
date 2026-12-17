@@ -19,13 +19,12 @@ class ItemTable(tables.Table):
     textile_form = _col("database/textile_subtype.html", "Form")
     route = _col("database/cells/route.html", "Origin → Destination")
     circulation = _col("database/cells/circulation.html", "Circulation", "150px")
-    actions = _col("database/cells/actions.html", "Actions", "78px", "text-right")
 
     class Meta:
         model = Item
         template_name = "database/textile_table.html"
         fields = ("preview", "date", "textile_type", "textile_form", "route",
-                  "circulation", "actions")  # fmt: skip
+                  "circulation")  # fmt: skip
         attrs = {
             "class": "w-full min-w-[900px] border-collapse font-display text-[13.5px] text-ink"
         }
